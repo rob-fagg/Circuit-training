@@ -23,34 +23,177 @@
 (function(){const ow=console.warn.bind(console);console.warn=(...a)=>{if(typeof a[0]==='string'&&a[0].includes('in-browser Babel'))return;ow(...a);};})();
 (function(){let done=false;function unlock(){if(done)return;done=true;try{const ctx=new(window.AudioContext||window.webkitAudioContext)();const buf=ctx.createBuffer(1,1,22050);const src=ctx.createBufferSource();src.buffer=buf;src.connect(ctx.destination);src.start(0);window.__audioCtx=ctx;}catch(e){}}['touchstart','touchend','mousedown','keydown'].forEach(ev=>document.addEventListener(ev,unlock,{once:true,passive:true}));})();
 </script>
+<script id="sync-core">
+// ─────────────────────────────────────────────────────────────────────────────
+// DATA STORE — browser storage, Firebase sync, sign-in and backup
+//
+// Rules this code keeps:
+//  - Loading never uploads anything. Only an explicit edit does, one record at a time.
+//  - Shared data lives under v2/ and each record has a revision number. The Firebase
+//    rules refuse a write unless it is exactly one revision newer than the stored one.
+//  - The original browser copies (ct_exercise_db, ct_equip_db) are never changed once
+//    shared data is in use, so they stay available as a backup.
+// ─────────────────────────────────────────────────────────────────────────────
+function createStore({ url, storage, fetch, seeds, now = () => Date.now() }) {
+  const LEGACY = { exercises: "ct_exercise_db", equipment: "ct_equip_db" };
+  const CACHE  = { exercises: "ct_v2_exercises", equipment: "ct_v2_equipment" };
+  const SYNCED = "ct_v2_on", AUTH = "ct_auth";
+  const LISTS  = ["exercises", "equipment"];
+
+  const readJson = key => { try { return JSON.parse(storage.getItem(key)); } catch (e) { return null; } };
+  const tryWrite = (key, value) => {
+    try { storage.setItem(key, typeof value === "string" ? value : JSON.stringify(value)); return true; }
+    catch (e) { return false; }
+  };
+  const fail = reason => Object.assign(new Error(reason), { reason });
+
+  const isSynced = () => storage.getItem(SYNCED) === "1";
+  const stored = list => {
+    const items = readJson((isSynced() ? CACHE : LEGACY)[list]);
+    return Array.isArray(items) && items.length ? items : null;
+  };
+  // Latest shared lists, kept here too in case this device's storage is too full to hold them
+  const memory = {};
+  const initial = list => memory[list] || stored(list) || seeds[list];
+  const upsert = (items, rec) =>
+    items.some(e => e.id === rec.id) ? items.map(e => e.id === rec.id ? rec : e) : [...items, rec];
+
+  // One operation at a time, so a slow load can't undo a save that finished after it began
+  let queue = Promise.resolve();
+  const inTurn = fn => { const p = queue.then(fn); queue = p.catch(() => {}); return p; };
+
+  // ── Sign-in (Firebase Auth REST API). The password is never stored. ─────────
+  const session = () => readJson(AUTH) || {};
+  const status = () => {
+    const a = session();
+    return { signedIn: !!a.refreshToken, email: a.email || "", hasKey: !!a.apiKey, synced: isSynced() };
+  };
+  const send = async (target, options) => {
+    try { return await fetch(target, options); } catch (e) { throw fail("offline"); }
+  };
+  async function signIn({ apiKey, email, password }) {
+    const key = (apiKey || session().apiKey || "").trim();
+    const r = await send(`https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${encodeURIComponent(key)}`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: email.trim(), password, returnSecureToken: true })
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      const m = (d.error && d.error.message) || "";
+      throw fail(/API key/i.test(m) ? "bad-key" : /PASSWORD|EMAIL|CREDENTIAL/.test(m) ? "bad-login" : "signin-failed");
+    }
+    if (!tryWrite(AUTH, { apiKey: key, email: d.email, refreshToken: d.refreshToken, idToken: d.idToken, expiresAt: now() + d.expiresIn * 1000 }))
+      throw fail("full");
+  }
+  const forgetSession = () => { const { apiKey, email } = session(); tryWrite(AUTH, { apiKey, email }); };
+  async function token() {
+    const a = session();
+    if (!a.refreshToken) throw fail("signed-out");
+    if (a.idToken && a.expiresAt - now() > 60000) return a.idToken;
+    const r = await send(`https://securetoken.googleapis.com/v1/token?key=${encodeURIComponent(a.apiKey)}`, {
+      method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: `grant_type=refresh_token&refresh_token=${encodeURIComponent(a.refreshToken)}`
+    });
+    if (r.status >= 500 || r.status === 429) throw fail("offline");
+    if (!r.ok) { forgetSession(); throw fail("signed-out"); }
+    const d = await r.json();
+    tryWrite(AUTH, { ...a, idToken: d.id_token, refreshToken: d.refresh_token, expiresAt: now() + d.expires_in * 1000 });
+    return d.id_token;
+  }
+
+  // ── Firebase ───────────────────────────────────────────────────────────────
+  async function request(path, options) {
+    const t = await token();
+    return send(`${url}/${path}.json?auth=${encodeURIComponent(t)}`, { cache: "no-store", ...options });
+  }
+  async function get(path) {
+    const r = await request(path);
+    if (r.status === 401 || r.status === 403) throw fail("denied");
+    if (!r.ok) throw fail("offline");
+    return r.json();
+  }
+  const toList = obj => Object.values(obj || {})
+    .filter(e => e && e.id && !e.deleted)
+    .sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity) || String(a.id).localeCompare(String(b.id)));
+
+  // Load the shared copy. Never uploads. Until v2 is marked ready, the device's own copy is left alone.
+  const pull = () => inTurn(async () => {
+    const v2 = await get("v2");
+    if (!(v2 && v2.meta && v2.meta.status && v2.meta.status.ready === true)) {
+      if (isSynced()) throw fail("bad-data");
+      return { state: "not-ready" };
+    }
+    const data = { exercises: toList(v2.exercises), equipment: toList(v2.equipment) };
+    if (!data.exercises.length || !data.equipment.length) throw fail("bad-data");
+    const cached = LISTS.map(l => tryWrite(CACHE[l], data[l])).every(Boolean);
+    tryWrite(SYNCED, "1");
+    Object.assign(memory, data);
+    return { state: "synced", ...data, cached };
+  });
+
+  const same = (a, b) => {
+    const clean = o => JSON.stringify(Object.keys(o || {}).filter(k => o[k] != null).sort().map(k => [k, o[k]]));
+    return clean(a) === clean(b);
+  };
+
+  // Save one record. Resolves to { ok, reason?, items? }; items is the list to show afterwards.
+  const save = (list, record) => inTurn(async () => {
+    const items = initial(list);
+    if (!isSynced()) {
+      const next = record.deleted ? items.filter(e => e.id !== record.id) : upsert(items, record);
+      return tryWrite(LEGACY[list], next) ? { ok: true, items: next } : { ok: false, reason: "full" };
+    }
+    const settle = (rec, result) => {
+      const next = !rec || rec.deleted ? items.filter(e => e.id !== record.id) : upsert(items, rec);
+      memory[list] = next;
+      return { ...result, items: next, cached: tryWrite(CACHE[list], next) };
+    };
+    try {
+      const base = record.rev || 0;
+      const body = { ...record, rev: base + 1 };
+      if (body.order == null) body.order = items.reduce((m, e) => Math.max(m, e.order ?? -1), -1) + 1;
+      const path = `v2/${list}/${encodeURIComponent(record.id)}`;
+      const r = await request(path, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      if (r.ok) return settle(body, { ok: true });
+      if (r.status !== 401 && r.status !== 403) throw fail("offline");
+      // Refused: either someone saved a newer version, or this account isn't allowed
+      const current = await get(path);
+      if (same(current, body)) return settle(body, { ok: true });
+      if (((current && current.rev) || 0) !== base) return settle(current, { ok: false, reason: "conflict" });
+      return { ok: false, reason: "denied" };
+    } catch (e) {
+      if (!e.reason) throw e;
+      return { ok: false, reason: e.reason };
+    }
+  });
+  const remove = (list, record) => save(list, { ...record, deleted: true });
+
+  // ── Backup: reads only. Never includes the sign-in session. ────────────────
+  async function backup() {
+    const browser = {};
+    [...Object.values(LEGACY), "ct_avail_equip", ...Object.values(CACHE)].forEach(key => {
+      const raw = storage.getItem(key);
+      if (raw == null) return;
+      try { browser[key] = JSON.parse(raw); } catch (e) { browser[key] = { unreadable: raw }; }
+    });
+    const firebase = {};
+    if (status().signedIn) {
+      for (const path of ["exercises", "equipment", "v2"]) {
+        try { firebase[path] = { data: await get(path) }; }
+        catch (e) { firebase[path] = { error: e.reason || "failed" }; }
+      }
+    }
+    return { app: "circuit-training", backupVersion: 1, createdAt: new Date(now()).toISOString(), browser, firebase };
+  }
+
+  return { initial, status, signIn, signOut: forgetSession, pull, save, remove, backup };
+}
+</script>
 <script type="text/babel" data-presets="react,env">
 const { useState, useEffect, useRef } = React;
 
-// ─────────────────────────────────────────────────────────────────────────────
-// FIREBASE — paste your Realtime Database URL here (keep trailing slash off)
-// Setup: console.firebase.google.com → new project → Realtime Database → test mode
-// ─────────────────────────────────────────────────────────────────────────────
+// FIREBASE — Realtime Database URL (no trailing slash). Access needs a signed-in account.
 const FIREBASE_URL = "https://circuit-training-df5f2-default-rtdb.europe-west1.firebasedatabase.app";
-
-const fbRead = async (path) => {
-  if (!FIREBASE_URL || FIREBASE_URL.includes("YOUR-PROJECT")) return null;
-  try {
-    const r = await fetch(`${FIREBASE_URL}/${path}.json`);
-    if (!r.ok) return null;
-    const data = await r.json();
-    return data;
-  } catch(e) { return null; }
-};
-const fbWrite = (path, data) => {
-  if (!FIREBASE_URL || FIREBASE_URL.includes("YOUR-PROJECT")) return;
-  try {
-    fetch(`${FIREBASE_URL}/${path}.json`, {
-      method: "PUT",
-      headers: {"Content-Type": "application/json"},
-      body: JSON.stringify(data)
-    });
-  } catch(e) {}
-};
 
 // ─────────────────────────────────────────────────────────────────────────────
 // EXERCISE DATABASE
@@ -125,6 +268,46 @@ const INITIAL_EQUIP_DB = [
   { id:"eq_glider1", label:"Glider disc",     type:"Glider disc",  weight:null,   sharedGroup:"eq_glider1", alwaysAvail:false },
   { id:"eq_glider2", label:"Glider discs",    type:"Glider discs", weight:null,   sharedGroup:"eq_glider2", alwaysAvail:false },
 ];
+
+const store = createStore({
+  url: FIREBASE_URL,
+  storage: window.localStorage,
+  fetch: (...args) => window.fetch(...args),
+  seeds: { exercises: INITIAL_DB, equipment: INITIAL_EQUIP_DB }
+});
+
+// ── Messages shown on top of any screen ──────────────────────────────────────
+const REASONS = {
+  "conflict":      "Not saved: this was changed on another device. The latest version is now loaded, so close this and edit again.",
+  "offline":       "Not saved: can't reach the shared data. Check the connection and try again.",
+  "signed-out":    "Not saved: sign in first, under Admin, Backup & sync.",
+  "denied":        "Not saved: Firebase refused this account. Check the database rules.",
+  "full":          "Not saved: this device's browser storage is full.",
+  "bad-key":       "Firebase didn't accept that Web API key.",
+  "bad-login":     "Email or password not recognised.",
+  "signin-failed": "Sign-in failed. Check that email and password sign-in is turned on in Firebase.",
+};
+const LOAD_REASONS = {
+  "offline":    "Can't reach the shared data. Showing the copy saved on this device.",
+  "signed-out": "Signed out. Showing the copy saved on this device.",
+  "denied":     "Firebase refused this account. Showing the copy saved on this device.",
+  "bad-data":   "The shared data looks incomplete. Showing the copy saved on this device.",
+};
+const CACHE_FULL = "This device's storage is full, so its offline copy is out of date. The shared data is fine.";
+const notify = text => window.dispatchEvent(new CustomEvent("ct-notice", { detail: text }));
+function Notice() {
+  const [text, setText] = useState("");
+  useEffect(() => {
+    let t;
+    const show = e => { setText(e.detail); clearTimeout(t); t = setTimeout(() => setText(""), 10000); };
+    window.addEventListener("ct-notice", show);
+    return () => { clearTimeout(t); window.removeEventListener("ct-notice", show); };
+  }, []);
+  if (!text) return null;
+  return (
+    <div role="alert" onClick={()=>setText("")} style={{position:"fixed", top:"calc(12px + env(safe-area-inset-top))", left:12, right:12, zIndex:1000, maxWidth:560, margin:"0 auto", background:"#2d1500", border:"1px solid #fb923c", borderRadius:12, padding:"14px 16px", color:"#fed7aa", fontSize:14, lineHeight:1.5, fontFamily:"'DM Mono',monospace", cursor:"pointer"}}>{text}</div>
+  );
+}
 
 // ── Unusual animal names (50) — shuffled on each page load ───────────────────
 const ANIMAL_NAMES = [
@@ -297,13 +480,7 @@ function CircuitTrainer() {
     if (m) return {...item, weight:m[1], type:m[2]};
     return {...item, type:label};
   });
-  const [db,           setDb]           = useState(() => {
-    try {
-      const s = localStorage.getItem("ct_exercise_db");
-      if (s) { const p=JSON.parse(s); if (Array.isArray(p)&&p.length>0) return normalise(p); }
-    } catch {}
-    return INITIAL_DB;
-  });
+  const [db,           setDb]           = useState(() => normalise(store.initial("exercises")));
   const [numCircuits,  setNumCircuits]  = useState(2);
   const [numPeople,    setNumPeople]    = useState(2);
   const [numExercises, setNumExercises] = useState(10);
@@ -339,10 +516,7 @@ function CircuitTrainer() {
     } catch {}
     return new Set(INITIAL_EQUIP_DB.filter(e=>!e.alwaysAvail).map(e=>e.id));
   });
-  const [equipDb, setEquipDb] = useState(() => {
-    try { const s=localStorage.getItem("ct_equip_db"); return s?normaliseEquipDb(JSON.parse(s)):INITIAL_EQUIP_DB; }
-    catch { return INITIAL_EQUIP_DB; }
-  });
+  const [equipDb, setEquipDb] = useState(() => normaliseEquipDb(store.initial("equipment")));
   const [previewPopup,  setPreviewPopup]  = useState(null);  // exercise object or null
   const [showQuickAdd,  setShowQuickAdd]  = useState(false);
   const [quickForm,     setQuickForm]     = useState({name:"", type:"strength", equipment:"Bodyweight", cues:"", gif:"", bodyPart:"Core"});
@@ -361,29 +535,55 @@ function CircuitTrainer() {
   const previewRowsRef = useRef([]);
   const voiceRef       = useRef(null);
 
-  // Persist exercises — localStorage for instant load, Firebase for cross-device sync
-  useEffect(() => {
-    localStorage.setItem("ct_exercise_db", JSON.stringify(db));
-    fbWrite("exercises", db);
-  }, [db]);
   // Persist available equipment selection — device-local only (per-session/per-gym-station)
   useEffect(() => {
     localStorage.setItem("ct_avail_equip", JSON.stringify([...availEquip]));
   }, [availEquip]);
-  // Persist equipment DB — localStorage + Firebase
+  // Load the shared copy. This only ever reads; saving happens in saveRecord and removeRecord.
+  const loadShared = async () => {
+    try {
+      const r = await store.pull();
+      if (r.state === "synced") {
+        setDb(normalise(r.exercises));
+        setEquipDb(normaliseEquipDb(r.equipment));
+        if (!r.cached) notify(CACHE_FULL);
+      }
+      return r.state;
+    } catch (e) {
+      if (!e.reason) throw e;
+      if (store.status().synced) notify(LOAD_REASONS[e.reason]);
+      return e.reason;
+    }
+  };
+  const screenRef = useRef(screen);
+  screenRef.current = screen;
   useEffect(() => {
-    localStorage.setItem("ct_equip_db", JSON.stringify(equipDb));
-    fbWrite("equipment", equipDb);
-  }, [equipDb]);
-  // On mount: load authoritative data from Firebase, overriding local cache
-  useEffect(() => {
-    fbRead("exercises").then(data => {
-      if (Array.isArray(data) && data.length > 0) setDb(normalise(data));
-    });
-    fbRead("equipment").then(data => {
-      if (Array.isArray(data) && data.length > 0) setEquipDb(normaliseEquipDb(data));
-    });
+    loadShared();
+    const onVisible = () => {
+      if (!document.hidden && !["countdown","active"].includes(screenRef.current)) loadShared();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
   }, []);
+
+  // Save or delete one record. Resolves to true only once it is really saved.
+  const savingRef = useRef(false);
+  const change = async (action, list, record) => {
+    if (savingRef.current) return false;
+    savingRef.current = true;
+    try {
+      const r = await store[action](list, record);
+      if (r.items) list === "exercises" ? setDb(normalise(r.items)) : setEquipDb(normaliseEquipDb(r.items));
+      if (!r.ok) notify(REASONS[r.reason]);
+      else if (r.cached === false) notify(CACHE_FULL);
+      return r.ok;
+    } catch (e) {
+      notify("Not saved: something went wrong. Try again.");
+      return false;
+    } finally { savingRef.current = false; }
+  };
+  const saveRecord   = (list, record) => change("save", list, record);
+  const removeRecord = (list, record) => change("remove", list, record);
 
   function toggleEquip(id) {
     setAvailEquip(prev => {
@@ -589,7 +789,7 @@ function CircuitTrainer() {
   const libAvail  = db.filter(ex=>!chosen.find(c=>c.id===ex.id));
   const estMins   = Math.round(activeCircuits*chosen.length*(activeWorkSec+activeRestSec)/60);
 
-  if (screen==="admin") return <AdminScreen db={db} setDb={setDb} onBack={()=>setScreen("setup")} initAudio={initAudio} beep={beep} availEquip={availEquip} toggleEquip={toggleEquip} equipDb={equipDb} setEquipDb={setEquipDb}/>;
+  if (screen==="admin") return <AdminScreen db={db} saveRecord={saveRecord} removeRecord={removeRecord} loadShared={loadShared} onBack={()=>setScreen("setup")} initAudio={initAudio} beep={beep} availEquip={availEquip} toggleEquip={toggleEquip} equipDb={equipDb}/>;
 
   // ── SETUP ────────────────────────────────────────────────────────────
   if (screen==="setup") return (
@@ -934,10 +1134,10 @@ function CircuitTrainer() {
                 </button>
                 <button
                   disabled={!quickForm.name.trim()}
-                  onClick={()=>{
+                  onClick={async ()=>{
                     if (!quickForm.name.trim()) return;
                     const newEx = { ...quickForm, id: Date.now().toString(36), shared:null };
-                    setDb(prev => [...prev, newEx]);
+                    if (!await saveRecord("exercises", newEx)) return;
                     setChosen(prev => [...prev, newEx]);
                     setShowQuickAdd(false);
                     setQuickForm({name:"", type:"strength", equipment:"Bodyweight", cues:"", gif:"", bodyPart:"Core"});
@@ -1633,10 +1833,121 @@ function RecordDemoModal({ onSave, onClose }) {
   );
 }
 
+// ── Backup & sync tab ─────────────────────────────────────────────────────────
+function DataTab({ loadShared, inStyle }) {
+  const [file,    setFile]    = useState(null);
+  const [summary, setSummary] = useState([]);
+  const [busy,    setBusy]    = useState(false);
+  const [status,  setStatus]  = useState(store.status());
+  const [result,  setResult]  = useState("");
+  const [login,   setLogin]   = useState({ apiKey:"", email:store.status().email, password:"" });
+
+  // Two taps on purpose: iPad only opens its save sheet directly from a tap, not after a wait
+  const prepare = async () => {
+    setBusy(true);
+    try {
+      const data = await store.backup();
+      const describe = (name, items) => {
+        const l = Object.values(items || {}).filter(Boolean);
+        const videos = l.filter(e => String(e.gif||"").startsWith("data:")).length;
+        return `${name}: ${l.length}${videos ? ` (${videos} recorded video${videos>1?"s":""})` : ""}`;
+      };
+      const lines = [];
+      const b = data.browser, f = data.firebase;
+      lines.push(b.ct_exercise_db ? describe("Exercises on this device", b.ct_exercise_db) : "Exercises on this device: none saved");
+      lines.push(b.ct_equip_db ? describe("Equipment on this device", b.ct_equip_db) : "Equipment on this device: none saved");
+      if (!f.exercises) lines.push("Firebase: not included, because you're not signed in");
+      else ["exercises","equipment"].forEach(k => lines.push(f[k].error ? `Firebase ${k}: couldn't be read` : describe(`Firebase ${k}`, f[k].data)));
+      if (f.v2) lines.push(f.v2.error ? "New shared data: couldn't be read" : f.v2.data ? "New shared data: included" : "New shared data: none yet");
+      const d = new Date(), p = n => String(n).padStart(2,"0");
+      const name = `circuit-training-backup-${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.json`;
+      setSummary(lines);
+      setFile(new File([JSON.stringify(data,null,2)], name, {type:"application/json"}));
+    } catch (e) { notify("Couldn't prepare the backup. Nothing was changed."); }
+    finally { setBusy(false); }
+  };
+  const saveFile = async () => {
+    const touch = navigator.maxTouchPoints > 1;
+    if (touch && navigator.canShare && navigator.canShare({files:[file]})) {
+      try { await navigator.share({files:[file]}); return; }
+      catch (e) { if (e.name === "AbortError") return; }
+    }
+    const href = URL.createObjectURL(file);
+    const a = document.createElement("a");
+    a.href = href; a.download = file.name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(href), 60000);
+  };
+
+  const refresh = async () => {
+    setBusy(true);
+    const state = await loadShared();
+    setStatus(store.status());
+    setResult({ "synced":"Up to date.", "not-ready":"Signed in. The shared data hasn't been set up yet." }[state] || LOAD_REASONS[state]);
+    setBusy(false);
+  };
+  const signIn = async () => {
+    setBusy(true); setResult("");
+    try {
+      await store.signIn(login);
+      setLogin(l => ({...l, apiKey:"", password:""}));
+      await refresh();
+    } catch (e) { setResult(e.reason === "offline" ? "Can't reach Firebase. Check the connection." : REASONS[e.reason] || REASONS["signin-failed"]); }
+    finally { setStatus(store.status()); setBusy(false); }
+  };
+  const canSignIn = !busy && login.email.trim() && login.password && (login.apiKey.trim() || status.hasKey);
+  const field = (key, label, props) => (
+    <label style={{display:"block", marginBottom:12}}>
+      <div style={{fontSize:12, color:"#a0aec0", marginBottom:6}}>{label}</div>
+      <input value={login[key]} onChange={e=>{const v=e.target.value; setLogin(l=>({...l,[key]:v}));}} autoCapitalize="none" autoCorrect="off" spellCheck={false} {...props} style={{...inStyle, fontSize:16}}/>
+    </label>
+  );
+  const text = {fontSize:13, color:"#a0aec0", lineHeight:1.6, marginBottom:14};
+
+  return (
+    <div>
+      <div style={{...S.card, marginBottom:16}}>
+        <div style={S.label}>Backup</div>
+        <div style={text}>Saves this device's exercises, equipment and recorded videos to a file. Nothing is changed or uploaded.</div>
+        {!file
+          ? <button onClick={prepare} disabled={busy} style={S.btnPri}>Download backup</button>
+          : <>
+              {summary.map(l=><div key={l} style={{fontSize:13, color:"#e8eaed", lineHeight:1.7}}>{l}</div>)}
+              <button onClick={saveFile} style={{...S.btnPri, marginTop:14}}>Save file</button>
+              <button onClick={()=>setFile(null)} style={{...S.btnSec, width:"100%", marginTop:8}}>Start again</button>
+            </>
+        }
+      </div>
+      <div style={S.card}>
+        <div style={S.label}>Sync</div>
+        <div style={text}>{status.synced
+          ? "This device uses the shared data. Edits need a connection and are saved for every device."
+          : "Sync isn't set up yet. Edits are saved on this device only."}</div>
+        {status.signedIn
+          ? <>
+              <div style={{...text, color:"#e8eaed"}}>Signed in as {status.email}</div>
+              <div style={{display:"flex", gap:8}}>
+                <button onClick={refresh} disabled={busy} style={{...S.btnSec, flex:1}}>Refresh</button>
+                <button onClick={()=>{store.signOut(); setStatus(store.status()); setResult("");}} disabled={busy} style={{...S.btnSec, flex:1}}>Sign out</button>
+              </div>
+            </>
+          : <form onSubmit={e=>{e.preventDefault(); if (canSignIn) signIn();}}>
+              {!status.hasKey && field("apiKey", "Firebase Web API key (first time only)", {autoComplete:"off"})}
+              {field("email", "Email", {type:"email", autoComplete:"username"})}
+              {field("password", "Password", {type:"password", autoComplete:"current-password"})}
+              <button type="submit" disabled={!canSignIn} style={{...S.btnPri, opacity:canSignIn?1:0.4}}>Sign in</button>
+            </form>
+        }
+        {result && <div role="status" style={{...text, color:"#e8eaed", margin:"14px 0 0"}}>{result}</div>}
+      </div>
+    </div>
+  );
+}
+
 // ── Admin Screen ──────────────────────────────────────────────────────────────
 const EMPTY_EX = { id:"", name:"", equipment:"", shared:null, cues:"", type:"strength", bodyPart:"Core", gif:"" };
 
-function AdminScreen({ db, setDb, onBack, initAudio, beep, availEquip, toggleEquip, equipDb, setEquipDb }) {
+function AdminScreen({ db, saveRecord, removeRecord, loadShared, onBack, initAudio, beep, availEquip, toggleEquip, equipDb }) {
   const [adminTab,    setAdminTab]   = useState("exercises");
   const [editing,    setEditing]    = useState(null);
   const [form,       setForm]       = useState(EMPTY_EX);
@@ -1656,11 +1967,10 @@ function AdminScreen({ db, setDb, onBack, initAudio, beep, availEquip, toggleEqu
   const openNew  = () => { setForm({...EMPTY_EX, id:Date.now().toString(36)}); setLlmError(""); setEditing("new"); };
   const openEdit = ex => { setForm({...ex}); setEditing(ex.id); };
   const cancel   = () => { setEditing(null); setForm(EMPTY_EX); setLlmError(""); };
-  const save     = () => {
+  const save     = async () => {
     if (!form.name.trim()) return;
     const eq = form.equipment || (equipDb[0]?.type || equipDb[0]?.label || "Bodyweight");
-    setDb(prev=>editing==="new"?[...prev,{...form,equipment:eq}]:prev.map(e=>e.id===editing?{...form,equipment:eq}:e));
-    cancel();
+    if (await saveRecord("exercises", {...form,equipment:eq})) cancel();
   };
 
   // Called once name + equipment are filled; populates cues, type, bodyPart
@@ -1694,7 +2004,7 @@ No markdown, no explanation, just the JSON object.`,
 
   const inStyle = {width:"100%", background:"#111825", border:"1px solid #2d3a50", borderRadius:10, padding:"12px 14px", color:"#e8eaed", fontSize:13, fontFamily:"'DM Mono',monospace", outline:"none", boxSizing:"border-box"};
 
-  const addEquipItem = () => {
+  const addEquipItem = async () => {
     const type   = newEquipName.trim();
     if (!type) return;
     const weight = newEquipWeight.trim();
@@ -1703,7 +2013,7 @@ No markdown, no explanation, just the JSON object.`,
     const noShare = ["bodyweight","bands"];
     const sharedGroup = noShare.includes(type.toLowerCase()) ? null : id;
     const newItem = { id, label, type, weight: weight||null, sharedGroup, alwaysAvail: false };
-    setEquipDb(prev => [...prev, newItem]);
+    if (!await saveRecord("equipment", newItem)) return;
     toggleEquip(newItem.id);
     setNewEquipName("");
     setNewEquipWeight("");
@@ -1723,7 +2033,7 @@ No markdown, no explanation, just the JSON object.`,
 
         {/* Tab bar */}
         <div style={{display:"flex", gap:6, marginBottom:24}}>
-          {[["exercises","Exercises"],["equipment","Equipment"]].map(([t,l])=>(
+          {[["exercises","Exercises"],["equipment","Equipment"],["data","Backup & sync"]].map(([t,l])=>(
             <button key={t} onClick={()=>setAdminTab(t)} style={{
               flex:1, padding:"11px", borderRadius:9, fontSize:12, fontWeight:700,
               fontFamily:"'DM Mono',monospace", letterSpacing:"0.1em", cursor:"pointer", textTransform:"uppercase",
@@ -1761,13 +2071,12 @@ No markdown, no explanation, just the JSON object.`,
                     </div>
                     <div style={{display:"flex", gap:8}}>
                       <button onClick={()=>setEditEquipId(null)} style={{...S.btnSec, flex:1, textAlign:"center", fontSize:12}}>Cancel</button>
-                      <button onClick={()=>{
+                      <button onClick={async ()=>{
                         const type = editEquipType.trim();
                         if (!type) return;
                         const weight = editEquipWt.trim();
                         const label = weight ? `${weight} ${type}` : type;
-                        setEquipDb(prev=>prev.map(e=>e.id===item.id?{...e,type,weight:weight||null,label}:e));
-                        setEditEquipId(null);
+                        if (await saveRecord("equipment", {...item,type,weight:weight||null,label})) setEditEquipId(null);
                       }} disabled={!editEquipType.trim()}
                         style={{flex:2, padding:"10px", borderRadius:9, border:"none",
                           background:editEquipType.trim()?"#4ade80":"#1e2a3a",
@@ -1795,7 +2104,7 @@ No markdown, no explanation, just the JSON object.`,
                       <>
                         <button onClick={()=>{setEditEquipId(item.id);setEditEquipType(itemType);setEditEquipWt(item.weight||"");}}
                           style={{background:"#1e2a3a", border:"1px solid #2d3a50", borderRadius:7, color:"#a0aec0", fontSize:11, padding:"5px 9px", fontFamily:"'DM Mono',monospace", cursor:"pointer"}}>Edit</button>
-                        <button onClick={()=>setEquipDb(prev=>prev.filter(e=>e.id!==item.id))}
+                        <button onClick={()=>removeRecord("equipment", item)}
                           style={{background:"#2d1010", border:"1px solid #f8717144", borderRadius:7, color:"#fc8181", fontSize:11, padding:"5px 9px", fontFamily:"'DM Mono',monospace", cursor:"pointer"}}>✕</button>
                       </>
                     )}
@@ -1825,6 +2134,8 @@ No markdown, no explanation, just the JSON object.`,
             </div>
           </div>
         )}
+
+        {adminTab==="data" && <DataTab loadShared={loadShared} inStyle={inStyle}/>}
 
         {/* ── EXERCISES TAB ── */}
         {adminTab==="exercises" && (<div>
@@ -2012,7 +2323,7 @@ No markdown, no explanation, just the JSON object.`,
             <div style={{fontSize:13, color:"#a0aec0", marginBottom:26}}>{db.find(e=>e.id===deleteId)?.name}</div>
             <div style={{display:"flex", gap:10}}>
               <button onClick={()=>setDeleteId(null)} style={{...S.btnSec, flex:1, textAlign:"center"}}>Cancel</button>
-              <button onClick={()=>{setDb(p=>p.filter(e=>e.id!==deleteId));setDeleteId(null);}} style={{flex:1, padding:"12px", borderRadius:9, border:"none", background:"#f87171", color:"#042008", fontSize:13, fontWeight:700, fontFamily:"'DM Mono',monospace", cursor:"pointer"}}>Delete</button>
+              <button onClick={async ()=>{if (await removeRecord("exercises", db.find(e=>e.id===deleteId))) setDeleteId(null);}} style={{flex:1, padding:"12px", borderRadius:9, border:"none", background:"#f87171", color:"#042008", fontSize:13, fontWeight:700, fontFamily:"'DM Mono',monospace", cursor:"pointer"}}>Delete</button>
             </div>
           </div>
         </div>
@@ -2024,5 +2335,5 @@ No markdown, no explanation, just the JSON object.`,
 function Spinner() {
   return <svg width="14" height="14" viewBox="0 0 14 14" style={{animation:"spin 0.8s linear infinite"}}><style>{"@keyframes spin{to{transform:rotate(360deg)}}"}</style><circle cx="7" cy="7" r="5" fill="none" stroke="#042008" strokeWidth="2" strokeDasharray="20 10"/></svg>;
 }
-ReactDOM.createRoot(document.getElementById("root")).render(React.createElement(CircuitTrainer));
+ReactDOM.createRoot(document.getElementById("root")).render(<><Notice/><CircuitTrainer/></>);
 </script></body></html>
