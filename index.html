@@ -263,6 +263,15 @@ const presetSessions = {
   },
   onSecondSide: (step, elapsed) =>
     !!step && step.kind === "move" && !!step.exercise.perSide && elapsed >= step.start + step.seconds / 2,
+
+  // Where the preset sessions use an exercise, so it isn't deleted from under them
+  usedIn(id, workouts, settings) {
+    const has = lists => Object.values(lists || {}).some(list => list.some(e => e.id === id));
+    return {
+      workouts: workouts.filter(w => w.cardio.id === id || w.exercises.some(e => e.id === id)),
+      fixed: !!settings && (Object.values(settings.warmUps).some(has) || has(settings.stretches)),
+    };
+  },
   clock: seconds => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`,
 };
 </script>
@@ -655,7 +664,11 @@ function CircuitTrainer() {
     savingRef.current = true;
     try {
       const r = await store[action](list, record);
-      if (r.items) list === "exercises" ? setDb(normalise(r.items)) : setEquipDb(normaliseEquipDb(r.items));
+      if (r.items) ({
+        exercises: items => setDb(normalise(items)),
+        equipment: items => setEquipDb(normaliseEquipDb(items)),
+        workouts:  setWorkouts,
+      })[list](r.items);
       if (!r.ok) notify(REASONS[r.reason]);
       else if (r.cached === false) notify(CACHE_FULL);
       return r.ok;
@@ -871,7 +884,7 @@ function CircuitTrainer() {
   const libAvail  = db.filter(ex=>!chosen.find(c=>c.id===ex.id));
   const estMins   = Math.round(activeCircuits*chosen.length*(activeWorkSec+activeRestSec)/60);
 
-  if (screen==="admin") return <AdminScreen db={db} saveRecord={saveRecord} removeRecord={removeRecord} loadShared={loadShared} onBack={()=>setScreen("setup")} initAudio={initAudio} beep={beep} availEquip={availEquip} toggleEquip={toggleEquip} equipDb={equipDb}/>;
+  if (screen==="admin") return <AdminScreen db={db} saveRecord={saveRecord} removeRecord={removeRecord} loadShared={loadShared} onBack={()=>setScreen("setup")} initAudio={initAudio} beep={beep} availEquip={availEquip} toggleEquip={toggleEquip} equipDb={equipDb} workouts={workouts} settings={settings.find(e=>e.id==="session")}/>;
 
   if (screen==="preset") return <PresetSession {...preset} beep={beep} speak={speak}
     resumeAudio={()=>{ try { audioRef.current.resume(); } catch(e){} }}
@@ -2242,7 +2255,129 @@ function DataTab({ loadShared, inStyle }) {
 // ── Admin Screen ──────────────────────────────────────────────────────────────
 const EMPTY_EX = { id:"", name:"", equipment:"", cues:"", type:"strength", bodyPart:"Core", perSide:false, gif:"" };
 
-function AdminScreen({ db, saveRecord, removeRecord, loadShared, onBack, initAudio, beep, availEquip, toggleEquip, equipDb }) {
+const workoutTitle = w => `${(SESSION_TYPES.find(([id])=>id===w.sessionType)||[,w.sessionType])[1]} ${w.version}`;
+
+function DeleteExercise({ exercise, use, removeRecord, onClose }) {
+  if (!exercise) return null;
+  const blocked = use.fixed || use.workouts.length > 0;
+  return (
+    <div style={{position:"fixed", inset:0, background:"#0d0f12cc", zIndex:200, display:"flex", alignItems:"center", justifyContent:"center", padding:20}} onClick={onClose}>
+      <div onClick={e=>e.stopPropagation()} style={{background:"#1a2035", border:"1px solid #2d3a50", borderRadius:16, padding:"30px 26px", width:"100%", maxWidth:360, textAlign:"center"}}>
+        <div style={{fontSize:17, fontWeight:700, color:"#f7fafc", marginBottom:10}}>{blocked ? "Still in use" : "Delete exercise?"}</div>
+        <div style={{fontSize:13, color:"#a0aec0", marginBottom:blocked?14:26}}>{exercise.name}</div>
+        {blocked && <div style={{fontSize:13, color:"#e8eaed", lineHeight:1.6, marginBottom:26}}>
+          {use.workouts.length>0 && <div>Swap it out under Workouts first: {use.workouts.map(workoutTitle).join(", ")}.</div>}
+          {use.fixed && <div>It's in the preset warm-ups or stretches, so it can't be deleted here.</div>}
+        </div>}
+        <div style={{display:"flex", gap:10}}>
+          <button onClick={onClose} style={{...S.btnSec, flex:1, textAlign:"center"}}>{blocked ? "Close" : "Cancel"}</button>
+          {!blocked && <button onClick={async ()=>{if (await removeRecord("exercises", exercise)) onClose();}} style={{flex:1, padding:"12px", borderRadius:9, border:"none", background:"#f87171", color:"#042008", fontSize:13, fontWeight:700, fontFamily:"'DM Mono',monospace", cursor:"pointer"}}>Delete</button>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── Preset workout editor ────────────────────────────────────────────────────
+// Swaps, reorders and re-weights. The number of exercises is fixed, because the 20, 30 and
+// 45 minute sessions each use a set number of them.
+function WorkoutsTab({ db, workouts, settings, saveRecord, inStyle }) {
+  const [editing, setEditing] = useState(null);
+  if (!workouts.length || !settings) return (
+    <div style={{fontSize:14, color:"#a0aec0", lineHeight:1.6}}>The preset workouts aren't on this device yet. Sign in under Backup & sync to load them.</div>
+  );
+  const names = new Map(db.map(e=>[e.id, e.name]));
+  return (
+    <div>
+      {SESSION_TYPES.map(([type,label])=>(
+        <div key={type} style={{marginBottom:28}}>
+          <div style={{...S.h1, fontSize:22, marginBottom:14}}>{label}</div>
+          {workouts.filter(w=>w.sessionType===type).sort((a,b)=>String(a.version).localeCompare(String(b.version))).map(w=>(
+            <div key={w.id} style={{background:"#1a2035", border:"1px solid #2d3a50", borderRadius:12, padding:14, marginBottom:10, display:"flex", gap:12, alignItems:"flex-start"}}>
+              <div style={{flex:1, minWidth:0}}>
+                <div style={{fontSize:15, fontWeight:700, color:"#f0f4f8", marginBottom:4}}>Version {w.version}</div>
+                <div style={{fontSize:12, color:"#a0aec0", lineHeight:1.6}}>{[...w.exercises, w.cardio].map(e=>names.get(e.id)||"Deleted exercise").join(", ")}</div>
+              </div>
+              <button aria-label={`Edit ${workoutTitle(w)}`} onClick={()=>setEditing(w)} style={{...S.btnSec, minHeight:44}}>Edit</button>
+            </div>
+          ))}
+        </div>
+      ))}
+      {editing && <WorkoutEditor workout={editing} db={db} settings={settings} saveRecord={saveRecord} inStyle={inStyle} onClose={()=>setEditing(null)}/>}
+    </div>
+  );
+}
+
+function WorkoutEditor({ workout, db, settings, saveRecord, inStyle, onClose }) {
+  const [entries, setEntries] = useState(workout.exercises);
+  const [cardio,  setCardio]  = useState(workout.cardio);
+  const [saving,  setSaving]  = useState(false);
+  const byId   = new Map(db.map(e=>[e.id, e]));
+  const groups = BODY_PART_OPTIONS.map(bp=>[bp, db.filter(e=>e.bodyPart===bp).sort((a,b)=>a.name.localeCompare(b.name))]);
+  const used   = new Set(entries.map(e=>e.id));
+  const ready  = [...entries, cardio].every(e=>byId.has(e.id));
+
+  const lengths = Object.entries(settings.exercisesByLength).sort((a,b)=>a[1]-b[1]);
+  const heading = i => {
+    if (i === 0) return "Used in every length";
+    const at = lengths.findIndex(([,n])=>n===i);
+    return at < 0 || at === lengths.length-1 ? null : `Added for ${lengths.slice(at+1).map(([m])=>m).join(" and ")} minutes`;
+  };
+  const move = (i, by) => setEntries(list => { const next=[...list]; [next[i],next[i+by]]=[next[i+by],next[i]]; return next; });
+  const tidy = ({ weight, ...entry }) => (weight||"").trim() ? { ...entry, weight: weight.trim() } : entry;
+  const save = async () => {
+    setSaving(true);
+    const ok = await saveRecord("workouts", { ...workout, exercises: entries.map(tidy), cardio: tidy(cardio) });
+    setSaving(false);
+    if (ok) onClose();
+  };
+
+  // A new exercise starts with no weight, because the old one's weight wouldn't suit it
+  const fields = (entry, change, label, taken) => (
+    <div style={{flex:1, minWidth:0, display:"flex", gap:8, flexWrap:"wrap"}}>
+      <select aria-label={label} value={byId.has(entry.id)?entry.id:""} onChange={e=>change({ id:e.target.value })}
+        style={{...inStyle, flex:"3 1 200px", width:"auto", minWidth:0, minHeight:44, fontSize:16, borderColor:byId.has(entry.id)?"#2d3a50":"#f87171"}}>
+        {!byId.has(entry.id) && <option value="" disabled>Deleted: choose another</option>}
+        {groups.map(([bp,list])=><optgroup key={bp} label={bp}>
+          {list.map(e=><option key={e.id} value={e.id} disabled={e.id!==entry.id && taken.has(e.id)}>{e.name}</option>)}
+        </optgroup>)}
+      </select>
+      <input aria-label={`${label} weight`} value={entry.weight||""} onChange={e=>change({ ...entry, weight:e.target.value })} placeholder="Weight"
+        style={{...inStyle, flex:"1 1 110px", width:"auto", minWidth:0, minHeight:44, fontSize:16}}/>
+    </div>
+  );
+  const arrow = {width:44, height:44, flexShrink:0, borderRadius:9, border:"1px solid #2d3a50", background:"#1a2035", color:"#e8eaed", fontSize:18, cursor:"pointer"};
+  const head  = {fontSize:13, color:"#4ade80", fontWeight:700, margin:"22px 0 10px"};
+
+  return (
+    <div role="dialog" aria-label={`Edit ${workoutTitle(workout)}`} style={{position:"fixed", inset:0, background:"#0d0f12", zIndex:100, overflowY:"auto", padding:"24px 20px 0"}}>
+      <div style={{maxWidth:680, margin:"0 auto"}}>
+        <div style={{...S.h1, fontSize:26, marginBottom:8}}>{workoutTitle(workout)}</div>
+        <div style={{fontSize:13, color:"#a0aec0", lineHeight:1.6}}>Swap, reorder or change weights. Shorter sessions use the exercises at the top.</div>
+        {entries.map((entry,i)=>(
+          <React.Fragment key={i}>
+            {heading(i) && <div style={head}>{heading(i)}</div>}
+            <div style={{display:"flex", gap:8, alignItems:"center", marginBottom:8}}>
+              <div style={{width:24, flexShrink:0, fontSize:13, color:"#a0aec0", textAlign:"right"}}>{i+1}</div>
+              {fields(entry, next=>setEntries(list=>list.map((e,j)=>j===i?next:e)), `Exercise ${i+1}`, used)}
+              <button aria-label={`Move exercise ${i+1} up`} disabled={i===0} onClick={()=>move(i,-1)} style={{...arrow, opacity:i===0?0.3:1}}>↑</button>
+              <button aria-label={`Move exercise ${i+1} down`} disabled={i===entries.length-1} onClick={()=>move(i,1)} style={{...arrow, opacity:i===entries.length-1?0.3:1}}>↓</button>
+            </div>
+          </React.Fragment>
+        ))}
+        <div style={head}>Cardio, last in every round</div>
+        <div style={{paddingLeft:32}}>{fields(cardio, setCardio, "Cardio", new Set())}</div>
+        <div style={{position:"sticky", bottom:0, background:"#0d0f12", padding:"16px 0 calc(16px + env(safe-area-inset-bottom))", marginTop:16, display:"flex", gap:10}}>
+          <button onClick={onClose} disabled={saving} style={{...S.btnSec, flex:1, textAlign:"center", minHeight:48}}>Cancel</button>
+          <button onClick={save} disabled={saving||!ready} style={{flex:2, minHeight:48, borderRadius:9, border:"none", background:ready?"#4ade80":"#1e2a3a", color:ready?"#042008":"#a0aec0", fontSize:14, fontWeight:700, fontFamily:"'DM Mono',monospace", cursor:"pointer"}}>
+            {saving ? "Saving…" : ready ? "Save workout" : "Replace the deleted exercise first"}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function AdminScreen({ db, saveRecord, removeRecord, loadShared, onBack, initAudio, beep, availEquip, toggleEquip, equipDb, workouts, settings }) {
   const [adminTab,    setAdminTab]   = useState("exercises");
   const [editing,    setEditing]    = useState(null);
   const [form,       setForm]       = useState(EMPTY_EX);
@@ -2327,7 +2462,7 @@ No markdown, no explanation, just the JSON object.`,
 
         {/* Tab bar */}
         <div style={{display:"flex", gap:6, marginBottom:24}}>
-          {[["exercises","Exercises"],["equipment","Equipment"],["data","Backup & sync"]].map(([t,l])=>(
+          {[["exercises","Exercises"],["workouts","Workouts"],["equipment","Equipment"],["data","Backup & sync"]].map(([t,l])=>(
             <button key={t} onClick={()=>setAdminTab(t)} style={{
               flex:1, padding:"11px", borderRadius:9, fontSize:12, fontWeight:700,
               fontFamily:"'DM Mono',monospace", letterSpacing:"0.1em", cursor:"pointer", textTransform:"uppercase",
@@ -2429,6 +2564,7 @@ No markdown, no explanation, just the JSON object.`,
           </div>
         )}
 
+        {adminTab==="workouts" && <WorkoutsTab db={db} workouts={workouts} settings={settings} saveRecord={saveRecord} inStyle={inStyle}/>}
         {adminTab==="data" && <DataTab loadShared={loadShared} inStyle={inStyle}/>}
 
         {/* ── EXERCISES TAB ── */}
@@ -2612,18 +2748,8 @@ No markdown, no explanation, just the JSON object.`,
           onClose={()=>setShowRecordModal(false)}/>
       )}
 
-      {deleteId&&(
-        <div style={{position:"fixed", inset:0, background:"#0d0f12cc", zIndex:200, display:"flex", alignItems:"center", justifyContent:"center", padding:20}} onClick={()=>setDeleteId(null)}>
-          <div onClick={e=>e.stopPropagation()} style={{background:"#1a2035", border:"1px solid #2d3a50", borderRadius:16, padding:"30px 26px", width:"100%", maxWidth:360, textAlign:"center"}}>
-            <div style={{fontSize:17, fontWeight:700, color:"#f7fafc", marginBottom:10}}>Delete exercise?</div>
-            <div style={{fontSize:13, color:"#a0aec0", marginBottom:26}}>{db.find(e=>e.id===deleteId)?.name}</div>
-            <div style={{display:"flex", gap:10}}>
-              <button onClick={()=>setDeleteId(null)} style={{...S.btnSec, flex:1, textAlign:"center"}}>Cancel</button>
-              <button onClick={async ()=>{if (await removeRecord("exercises", db.find(e=>e.id===deleteId))) setDeleteId(null);}} style={{flex:1, padding:"12px", borderRadius:9, border:"none", background:"#f87171", color:"#042008", fontSize:13, fontWeight:700, fontFamily:"'DM Mono',monospace", cursor:"pointer"}}>Delete</button>
-            </div>
-          </div>
-        </div>
-      )}
+      {deleteId&&<DeleteExercise exercise={db.find(e=>e.id===deleteId)} use={presetSessions.usedIn(deleteId, workouts, settings)}
+        removeRecord={removeRecord} onClose={()=>setDeleteId(null)}/>}
     </div>
   );
 }

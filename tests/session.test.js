@@ -82,3 +82,11 @@ test("position before, during and after", () => {
   const { steps, total } = build(20);
   assert.deepEqual([-1, 0, 29.9, 30, total - 0.1, total].map(t => P.indexAt(steps, t)), [-1, 0, 0, 1, steps.length - 1, steps.length]);
 });
+
+test("finds where an exercise is used", () => {
+  const all = [workout("legs-core", "A"), { ...workout("mobility", "A"), exercises: [{ id: "x" }] }];
+  assert.deepEqual(P.usedIn("m3", all, settings).workouts.map(w => w.id), ["legs-core-A"]);
+  assert.equal(P.usedIn("cardio", all, settings).workouts.length, 2);
+  assert.deepEqual(["side", "stretch", "m3"].map(id => P.usedIn(id, all, settings).fixed), [true, true, false]);
+  assert.deepEqual(P.usedIn("m3", [], undefined), { workouts: [], fixed: false });
+});
