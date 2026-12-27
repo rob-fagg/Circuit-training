@@ -2156,20 +2156,27 @@ function DataTab({ loadShared, inStyle }) {
     try {
       const data = await store.backup();
       const describe = (name, items) => {
-        const l = Object.values(items || {}).filter(Boolean);
+        const l = Object.values(items || {}).filter(e => e && !e.deleted);
         const videos = l.filter(e => String(e.gif||"").startsWith("data:")).length;
         return `${name}: ${l.length}${videos ? ` (${videos} recorded video${videos>1?"s":""})` : ""}`;
       };
-      const lines = [];
-      const b = data.browser, f = data.firebase;
-      lines.push(b.ct_exercise_db ? describe("Exercises on this device", b.ct_exercise_db) : "Exercises on this device: none saved");
-      lines.push(b.ct_equip_db ? describe("Equipment on this device", b.ct_equip_db) : "Equipment on this device: none saved");
-      if (!f.exercises) lines.push("Firebase: not included, because you're not signed in");
-      else ["exercises","equipment"].forEach(k => lines.push(f[k].error ? `Firebase ${k}: couldn't be read` : describe(`Firebase ${k}`, f[k].data)));
-      if (f.v2) lines.push(f.v2.error ? "New shared data: couldn't be read" : f.v2.data ? "New shared data: included" : "New shared data: none yet");
+      const b = data.browser, f = data.firebase, shared = f.v2 && f.v2.data;
+      const now = [["Exercises","exercises"],["Workouts","workouts"],["Equipment","equipment"]];
+      const old = [
+        b.ct_exercise_db && describe("Exercises on this device", b.ct_exercise_db),
+        b.ct_equip_db && describe("Equipment on this device", b.ct_equip_db),
+        ...["exercises","equipment"].map(k => f[k] && (f[k].error ? `Old Firebase ${k}: couldn't be read` : f[k].data && describe(`Old Firebase ${k}`, f[k].data))),
+      ].filter(Boolean);
+      const inUse = shared || b.ct_v2_exercises;
+      const groups = inUse
+        ? [["In use now", now.map(([name,k]) => describe(name, shared ? shared[k] : b[`ct_v2_${k}`]))],
+           ["Older copies, kept as a fallback", old]]
+        : [["On this device", old.length ? old : ["Nothing saved yet"]]];
+      if (!shared) groups[0][1].push(f.v2 && f.v2.error ? "Firebase couldn't be read, so this is only this device's copy."
+        : f.v2 ? "Firebase has no shared workouts yet." : "You're not signed in, so this is only this device's copy.");
       const d = new Date(), p = n => String(n).padStart(2,"0");
       const name = `circuit-training-backup-${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.json`;
-      setSummary(lines);
+      setSummary(groups.filter(([,lines]) => lines.length));
       setFile(new File([JSON.stringify(data,null,2)], name, {type:"application/json"}));
     } catch (e) { notify("Couldn't prepare the backup. Nothing was changed."); }
     finally { setBusy(false); }
@@ -2216,11 +2223,16 @@ function DataTab({ loadShared, inStyle }) {
     <div>
       <div style={{...S.card, marginBottom:16}}>
         <div style={S.label}>Backup</div>
-        <div style={text}>Saves this device's exercises, equipment and recorded videos to a file. Nothing is changed or uploaded.</div>
+        <div style={text}>Saves your exercises, workouts, equipment and recorded videos to a file. Nothing is changed or uploaded.</div>
         {!file
           ? <button onClick={prepare} disabled={busy} style={S.btnPri}>Download backup</button>
           : <>
-              {summary.map(l=><div key={l} style={{fontSize:13, color:"#e8eaed", lineHeight:1.7}}>{l}</div>)}
+              {summary.map(([title,lines],i)=>(
+                <div key={title} style={{fontSize:13, color:i?"#a0aec0":"#e8eaed", lineHeight:1.7, marginBottom:12}}>
+                  <div style={{fontWeight:700}}>{title}</div>
+                  {lines.map(l=><div key={l}>{l}</div>)}
+                </div>
+              ))}
               <button onClick={saveFile} style={{...S.btnPri, marginTop:14}}>Save file</button>
               <button onClick={()=>setFile(null)} style={{...S.btnSec, width:"100%", marginTop:8}}>Start again</button>
             </>
