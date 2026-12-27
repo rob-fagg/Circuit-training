@@ -278,49 +278,49 @@ const FIREBASE_URL = "https://circuit-training-df5f2-default-rtdb.europe-west1.f
 // ─────────────────────────────────────────────────────────────────────────────
 // Circuit Training App v8 — full setup flow
 const INITIAL_DB = [
-  { id:"goblet",    name:"Goblet Squat",             equipment:"Kettlebell",   shared:"kettlebell", type:"strength", bodyPart:"Legs",      gif:"https://media.giphy.com/media/lk7oVwUa3IL9VLvHHc/giphy.gif",   cues:"Hold KB at chest, feet shoulder-width, sit deep into squat, elbows track inside knees. Drive through heels to stand." },
-  { id:"pressup",   name:"Press Ups",               equipment:"Bodyweight",   shared:null,         type:"strength", bodyPart:"Chest",     gif:"https://media.giphy.com/media/7zuAQ6ebll6maa2rBF/giphy.gif",      cues:"Hands shoulder-width, body straight from head to heel. Lower chest to floor, elbows 45° from torso. Press explosively." },
-  { id:"kbthrust",  name:"Kettlebell Thrust",       equipment:"Kettlebell",   shared:"kettlebell", type:"power",    bodyPart:"Full Body", gif:"https://media.giphy.com/media/XHAwmawJlBPK0Z4KQa/giphy.gif",   cues:"Front rack KB at chest, squat deep then drive through hips to press overhead in one explosive movement." },
-  { id:"climbers",  name:"Mountain Climbers",       equipment:"Bodyweight",   shared:null,         type:"cardio",   bodyPart:"Cardio",    gif:"https://media.giphy.com/media/VzlPEkuoqlgjehxvxk/giphy.gif",      cues:"High plank, hands under shoulders. Drive knees alternately to chest at pace. Keep hips level, core braced." },
-  { id:"rdl",       name:"Romanian Deadlift",       equipment:"Kettlebell",   shared:"kettlebell", type:"strength", bodyPart:"Legs",      gif:"https://media.giphy.com/media/uLEIRpuHd1GJnbkz6S/giphy.gif",   cues:"Soft bend in knees, hinge at hips pushing them back. KB tracks close to legs. Feel hamstring stretch, then drive hips forward to stand." },
-  { id:"mbslam",    name:"Medicine Ball Slam",      equipment:"Med Ball",     shared:"medball",    type:"power",    bodyPart:"Full Body", gif:"https://media.giphy.com/media/tceP5Df67oXBR2fJfE/giphy.gif",   cues:"Raise ball overhead, full extension on toes, slam ball hard into ground. Hinge to pick up. Stay explosive." },
-  { id:"curtsey",   name:"Curtsey Lunge",           equipment:"Bodyweight",   shared:null,         type:"strength", bodyPart:"Legs",      gif:"https://media.giphy.com/media/Ig4OerZPyHFJHzBt9P/giphy.gif",  cues:"Step one foot diagonally behind the other, lower back knee toward floor. Torso upright. Drive through front heel to return. Alternate legs." },
-  { id:"hipthrust", name:"Hip Thrust with Band",    equipment:"Bands",        shared:null,         type:"strength", bodyPart:"Legs",      gif:"https://media.giphy.com/media/1yifjCkFGZ00lTdExB/giphy.gif",  cues:"Band across hips, upper back on bench or floor. Drive hips to full extension, pause 1 second at top. Squeeze hard." },
-  { id:"curl",      name:"Bicep Curl with Band",    equipment:"Bands",        shared:null,         type:"strength", bodyPart:"Arms",      gif:"https://media.giphy.com/media/KUVTfh1CUbRy5lNpVs/giphy.gif",   cues:"Stand on band, palms forward. Curl to shoulders, slow 3-count lower. Keep elbows pinned at sides throughout." },
-  { id:"row",       name:"Single Arm Row / Plank",  equipment:"Kettlebell",   shared:"kettlebell", type:"strength", bodyPart:"Back",      gif:"https://media.giphy.com/media/3o7WTpoktkknlEjbAk/giphy.gif",   cues:"Plank on one hand with feet wide. Row KB to hip, elbow skims ribs. Keep hips square — resist rotation. Swap arms each circuit." },
-  { id:"uprow",     name:"Upright Row",             equipment:"Kettlebell",   shared:"kettlebell", type:"strength", bodyPart:"Shoulders", gif:"https://media.giphy.com/media/jUEZIBHpKVSNSuXB6V/giphy.gif",   cues:"Narrow grip on KB, lead with elbows up to chin height. Control the lower. Keep the movement smooth, avoid shrugging." },
-  { id:"mbsquat",   name:"Squat with Med Ball",     equipment:"Med Ball",     shared:"medball",    type:"strength", bodyPart:"Legs",      gif:"https://media.giphy.com/media/kFOTXxvxMxevuuL4pF/giphy.gif",   cues:"Hold ball at chest. Squat to parallel, then press ball overhead as you stand. Control on the way down." },
-  { id:"plank",     name:"Plank Hold",              equipment:"Bodyweight",   shared:null,         type:"core",     bodyPart:"Core",      gif:"https://media.giphy.com/media/3PywN1RF3eLyVTgzTw/giphy.gif",   cues:"Forearms on floor, elbows under shoulders. Squeeze glutes and core hard. Body one straight line. Breathe steadily." },
-  { id:"burpee",    name:"Burpee",                  equipment:"Bodyweight",   shared:null,         type:"cardio",   bodyPart:"Full Body", gif:"https://media.giphy.com/media/DwCTlTpXqBsQCaLcnj/giphy.gif",        cues:"Drop chest to floor, jump feet to hands, explode up with arms overhead. Breathe out on the jump. Keep moving." },
-  { id:"bandchest", name:"Band Chest Stretch",      equipment:"Bands",        shared:null,         type:"mobility", bodyPart:"Chest",     gif:"https://media.giphy.com/media/26xBwdIuRJiAIqHIA/giphy.gif",   cues:"Band behind back at shoulder height. Step hands wider, open chest and hold a 2-second squeeze. Breathe into the stretch." },
-  { id:"glungelat", name:"Glider Lateral Lunge",    equipment:"Glider disc",  shared:null,         type:"strength", bodyPart:"Legs",      gif:"https://media.giphy.com/media/3o7TKwxYkeW0ZvTqsU/giphy.gif",  cues:"Disc under one foot, slide leg wide to side, sit into standing leg with control. Return by pushing through standing heel." },
-  { id:"glidermc",  name:"Glider Mountain Climber", equipment:"Glider discs", shared:null,         type:"cardio",   bodyPart:"Cardio",    gif:"https://media.giphy.com/media/VzlPEkuoqlgjehxvxk/giphy.gif",   cues:"Discs under feet in high plank. Slide knees alternately to chest keeping hips down. Core locked, arms straight." },
-  { id:"jog",       name:"Jog / Run",               equipment:"Bodyweight",   shared:null,         type:"cardio",   bodyPart:"Cardio",    gif:"https://media.giphy.com/media/lboo9np8SJ58sSlGg8/giphy.gif",  cues:"Steady controlled pace. Breathe through nose if possible. Pump arms and keep an upright posture. Shake it out." },
-  { id:"sqjack",    name:"Squat Jacks",             equipment:"Bodyweight",   shared:null,         type:"cardio",   bodyPart:"Cardio",    gif:"https://media.giphy.com/media/WtnkfTBF2D2OsODSxf/giphy.gif",   cues:"Jump feet wide into squat, then jump feet together to stand. Keep chest up in squat position. Fast and rhythmic." },
-  { id:"thruster",  name:"Dumbbell Thruster",       equipment:"Bodyweight",   shared:null,         type:"power",    bodyPart:"Full Body", gif:"https://media.giphy.com/media/ueMtp7cdM7uRnMX2I7/giphy.gif",   cues:"Front squat to overhead press in one fluid movement. Use the momentum from the squat to drive the press." },
-  { id:"tuckjump",  name:"Tuck Jumps",              equipment:"Bodyweight",   shared:null,         type:"power",    bodyPart:"Cardio",    gif:"https://media.giphy.com/media/xU1ryd1OkMzbh9VwDR/giphy.gif",   cues:"Jump and pull knees to chest at top. Land soft on balls of feet, absorb impact by bending knees. Stay light and bouncy." },
-  { id:"situp",     name:"Sit Ups",                 equipment:"Bodyweight",   shared:null,         type:"core",     bodyPart:"Core",      gif:"https://media.giphy.com/media/2SYcotj6zFcogm51Bp/giphy.gif",   cues:"Feet flat, hands behind head or crossed on chest. Sit all the way up, lower slow on the way down. Breathe out on the way up." },
+  { id:"goblet",    name:"Goblet Squat",             equipment:"Kettlebell", type:"strength", bodyPart:"Legs", perSide:false,      gif:"https://media.giphy.com/media/lk7oVwUa3IL9VLvHHc/giphy.gif",   cues:"Hold KB at chest, feet shoulder-width, sit deep into squat, elbows track inside knees. Drive through heels to stand." },
+  { id:"pressup",   name:"Press Ups",               equipment:"Bodyweight", type:"strength", bodyPart:"Chest", perSide:false,     gif:"https://media.giphy.com/media/7zuAQ6ebll6maa2rBF/giphy.gif",      cues:"Hands shoulder-width, body straight from head to heel. Lower chest to floor, elbows 45° from torso. Press explosively." },
+  { id:"kbthrust",  name:"Kettlebell Thrust",       equipment:"Kettlebell", type:"power",    bodyPart:"Full Body", perSide:false, gif:"https://media.giphy.com/media/XHAwmawJlBPK0Z4KQa/giphy.gif",   cues:"Front rack KB at chest, squat deep then drive through hips to press overhead in one explosive movement." },
+  { id:"climbers",  name:"Mountain Climbers",       equipment:"Bodyweight", type:"cardio",   bodyPart:"Full Body", perSide:false,    gif:"https://media.giphy.com/media/VzlPEkuoqlgjehxvxk/giphy.gif",      cues:"High plank, hands under shoulders. Drive knees alternately to chest at pace. Keep hips level, core braced." },
+  { id:"rdl",       name:"Romanian Deadlift",       equipment:"Kettlebell", type:"strength", bodyPart:"Legs", perSide:false,      gif:"https://media.giphy.com/media/uLEIRpuHd1GJnbkz6S/giphy.gif",   cues:"Soft bend in knees, hinge at hips pushing them back. KB tracks close to legs. Feel hamstring stretch, then drive hips forward to stand." },
+  { id:"mbslam",    name:"Medicine Ball Slam",      equipment:"Med Ball", type:"power",    bodyPart:"Full Body", perSide:false, gif:"https://media.giphy.com/media/tceP5Df67oXBR2fJfE/giphy.gif",   cues:"Raise ball overhead, full extension on toes, slam ball hard into ground. Hinge to pick up. Stay explosive." },
+  { id:"curtsey",   name:"Curtsey Lunge",           equipment:"Bodyweight", type:"strength", bodyPart:"Legs", perSide:false,      gif:"https://media.giphy.com/media/Ig4OerZPyHFJHzBt9P/giphy.gif",  cues:"Step one foot diagonally behind the other, lower back knee toward floor. Torso upright. Drive through front heel to return. Alternate legs." },
+  { id:"hipthrust", name:"Hip Thrust with Band",    equipment:"Bands", type:"strength", bodyPart:"Legs", perSide:false,      gif:"https://media.giphy.com/media/1yifjCkFGZ00lTdExB/giphy.gif",  cues:"Band across hips, upper back on bench or floor. Drive hips to full extension, pause 1 second at top. Squeeze hard." },
+  { id:"curl",      name:"Bicep Curl with Band",    equipment:"Bands", type:"strength", bodyPart:"Arms", perSide:false,      gif:"https://media.giphy.com/media/KUVTfh1CUbRy5lNpVs/giphy.gif",   cues:"Stand on band, palms forward. Curl to shoulders, slow 3-count lower. Keep elbows pinned at sides throughout." },
+  { id:"row",       name:"Single Arm Row / Plank",  equipment:"Kettlebell", type:"strength", bodyPart:"Back", perSide:true,      gif:"https://media.giphy.com/media/3o7WTpoktkknlEjbAk/giphy.gif",   cues:"Plank on one hand with feet wide. Row KB to hip, elbow skims ribs. Keep hips square — resist rotation. Swap arms each circuit." },
+  { id:"uprow",     name:"Upright Row",             equipment:"Kettlebell", type:"strength", bodyPart:"Shoulders", perSide:false, gif:"https://media.giphy.com/media/jUEZIBHpKVSNSuXB6V/giphy.gif",   cues:"Narrow grip on KB, lead with elbows up to chin height. Control the lower. Keep the movement smooth, avoid shrugging." },
+  { id:"mbsquat",   name:"Squat with Med Ball",     equipment:"Med Ball", type:"strength", bodyPart:"Legs", perSide:false,      gif:"https://media.giphy.com/media/kFOTXxvxMxevuuL4pF/giphy.gif",   cues:"Hold ball at chest. Squat to parallel, then press ball overhead as you stand. Control on the way down." },
+  { id:"plank",     name:"Plank Hold",              equipment:"Bodyweight", type:"strength",     bodyPart:"Core", perSide:false,      gif:"https://media.giphy.com/media/3PywN1RF3eLyVTgzTw/giphy.gif",   cues:"Forearms on floor, elbows under shoulders. Squeeze glutes and core hard. Body one straight line. Breathe steadily." },
+  { id:"burpee",    name:"Burpee",                  equipment:"Bodyweight", type:"cardio",   bodyPart:"Full Body", perSide:false, gif:"https://media.giphy.com/media/DwCTlTpXqBsQCaLcnj/giphy.gif",        cues:"Drop chest to floor, jump feet to hands, explode up with arms overhead. Breathe out on the jump. Keep moving." },
+  { id:"bandchest", name:"Band Chest Stretch",      equipment:"Bands", type:"mobility", bodyPart:"Chest", perSide:false,     gif:"https://media.giphy.com/media/26xBwdIuRJiAIqHIA/giphy.gif",   cues:"Band behind back at shoulder height. Step hands wider, open chest and hold a 2-second squeeze. Breathe into the stretch." },
+  { id:"glungelat", name:"Glider Lateral Lunge",    equipment:"Glider disc", type:"strength", bodyPart:"Legs", perSide:true,      gif:"https://media.giphy.com/media/3o7TKwxYkeW0ZvTqsU/giphy.gif",  cues:"Disc under one foot, slide leg wide to side, sit into standing leg with control. Return by pushing through standing heel." },
+  { id:"glidermc",  name:"Glider Mountain Climber", equipment:"Glider discs", type:"cardio",   bodyPart:"Full Body", perSide:false,    gif:"https://media.giphy.com/media/VzlPEkuoqlgjehxvxk/giphy.gif",   cues:"Discs under feet in high plank. Slide knees alternately to chest keeping hips down. Core locked, arms straight." },
+  { id:"jog",       name:"Jog / Run",               equipment:"Bodyweight", type:"cardio",   bodyPart:"Legs", perSide:false,    gif:"https://media.giphy.com/media/lboo9np8SJ58sSlGg8/giphy.gif",  cues:"Steady controlled pace. Breathe through nose if possible. Pump arms and keep an upright posture. Shake it out." },
+  { id:"sqjack",    name:"Squat Jacks",             equipment:"Bodyweight", type:"cardio",   bodyPart:"Legs", perSide:false,    gif:"https://media.giphy.com/media/WtnkfTBF2D2OsODSxf/giphy.gif",   cues:"Jump feet wide into squat, then jump feet together to stand. Keep chest up in squat position. Fast and rhythmic." },
+  { id:"thruster",  name:"Dumbbell Thruster",       equipment:"Bodyweight", type:"power",    bodyPart:"Full Body", perSide:false, gif:"https://media.giphy.com/media/ueMtp7cdM7uRnMX2I7/giphy.gif",   cues:"Front squat to overhead press in one fluid movement. Use the momentum from the squat to drive the press." },
+  { id:"tuckjump",  name:"Tuck Jumps",              equipment:"Bodyweight", type:"power",    bodyPart:"Legs", perSide:false,    gif:"https://media.giphy.com/media/xU1ryd1OkMzbh9VwDR/giphy.gif",   cues:"Jump and pull knees to chest at top. Land soft on balls of feet, absorb impact by bending knees. Stay light and bouncy." },
+  { id:"situp",     name:"Sit Ups",                 equipment:"Bodyweight", type:"strength",     bodyPart:"Core", perSide:false,      gif:"https://media.giphy.com/media/2SYcotj6zFcogm51Bp/giphy.gif",   cues:"Feet flat, hands behind head or crossed on chest. Sit all the way up, lower slow on the way down. Breathe out on the way up." },
 
   // ── Circuit 1 additions ──────────────────────────────────────────────────
-  { id:"lunge_kb",   name:"Lunges with KB/Ball",       equipment:"Kettlebell",  shared:"kettlebell", type:"strength", bodyPart:"Legs",      gif:"https://media.giphy.com/media/l3q2Q3sUEkEyDvfPO/giphy.gif",   cues:"Hold KB at chest or sides. Step forward, lower back knee to just above floor. Drive through front heel to return. Alternate forward, back and curtsy variations each round." },
-  { id:"pikecrnch",  name:"Pike Crunches",              equipment:"Bodyweight",  shared:null,         type:"core",     bodyPart:"Core",      gif:"https://media.giphy.com/media/25a0Zl7launMhiD6LU/giphy.gif",   cues:"Start in high plank. Drive hips up into pike position, pulling navel to spine. Lower with control. Keep arms straight throughout." },
-  { id:"runlaps",    name:"Run Laps",                   equipment:"Bodyweight",  shared:null,         type:"cardio",   bodyPart:"Cardio",    gif:"https://media.giphy.com/media/lboo9np8SJ58sSlGg8/giphy.gif",  cues:"Maintain an effort you can sustain for the interval. Drive arms, land midfoot, keep chest tall. Push the pace in the final 10 seconds." },
-  { id:"bodyroll",   name:"Body Roll",                  equipment:"Bodyweight",  shared:null,         type:"mobility", bodyPart:"Core",      gif:"https://media.giphy.com/media/26xBwdIuRJiAIqHIA/giphy.gif",   cues:"From standing, slowly roll down through your spine vertebra by vertebra, hang at the bottom, then roll back up. Soft knees, breathe throughout." },
-  { id:"aframejog",  name:"A-Frame Jog on Spot",        equipment:"Bodyweight",  shared:null,         type:"cardio",   bodyPart:"Cardio",    gif:"https://media.giphy.com/media/lboo9np8SJ58sSlGg8/giphy.gif",  cues:"Feet wider than hips in A-frame stance. Jog on the spot, driving knees up alternately. Stay on the balls of feet, arms pumping. Keep core tight." },
-  { id:"frogsquat",  name:"Frog Squats",                equipment:"Bodyweight",  shared:null,         type:"strength", bodyPart:"Legs",      gif:"https://media.giphy.com/media/1qfKN8Dt0CRdCRxz9q/giphy.gif",   cues:"Wide stance, toes turned out 45°. Squat deep, elbows pressing knees open at bottom. Drive through heels, squeeze glutes at top." },
-  { id:"chestextbn", name:"Chest Extension",            equipment:"Bands",       shared:null,         type:"mobility", bodyPart:"Chest",     gif:"https://media.giphy.com/media/26xBwdIuRJiAIqHIA/giphy.gif",   cues:"Band behind back, arms out wide. Squeeze shoulder blades together and open chest. Hold 2 seconds at full extension. Control the return." },
+  { id:"lunge_kb",   name:"Lunges with KB/Ball",       equipment:"Kettlebell", type:"strength", bodyPart:"Legs", perSide:false,      gif:"https://media.giphy.com/media/l3q2Q3sUEkEyDvfPO/giphy.gif",   cues:"Hold KB at chest or sides. Step forward, lower back knee to just above floor. Drive through front heel to return. Alternate forward, back and curtsy variations each round." },
+  { id:"pikecrnch",  name:"Pike Crunches",              equipment:"Bodyweight", type:"strength",     bodyPart:"Core", perSide:false,      gif:"https://media.giphy.com/media/25a0Zl7launMhiD6LU/giphy.gif",   cues:"Start in high plank. Drive hips up into pike position, pulling navel to spine. Lower with control. Keep arms straight throughout." },
+  { id:"runlaps",    name:"Run Laps",                   equipment:"Bodyweight", type:"cardio",   bodyPart:"Legs", perSide:false,    gif:"https://media.giphy.com/media/lboo9np8SJ58sSlGg8/giphy.gif",  cues:"Maintain an effort you can sustain for the interval. Drive arms, land midfoot, keep chest tall. Push the pace in the final 10 seconds." },
+  { id:"bodyroll",   name:"Body Roll",                  equipment:"Bodyweight", type:"mobility", bodyPart:"Core", perSide:false,      gif:"https://media.giphy.com/media/26xBwdIuRJiAIqHIA/giphy.gif",   cues:"From standing, slowly roll down through your spine vertebra by vertebra, hang at the bottom, then roll back up. Soft knees, breathe throughout." },
+  { id:"aframejog",  name:"A-Frame Jog on Spot",        equipment:"Bodyweight", type:"cardio",   bodyPart:"Legs", perSide:false,    gif:"https://media.giphy.com/media/lboo9np8SJ58sSlGg8/giphy.gif",  cues:"Feet wider than hips in A-frame stance. Jog on the spot, driving knees up alternately. Stay on the balls of feet, arms pumping. Keep core tight." },
+  { id:"frogsquat",  name:"Frog Squats",                equipment:"Bodyweight", type:"strength", bodyPart:"Legs", perSide:false,      gif:"https://media.giphy.com/media/1qfKN8Dt0CRdCRxz9q/giphy.gif",   cues:"Wide stance, toes turned out 45°. Squat deep, elbows pressing knees open at bottom. Drive through heels, squeeze glutes at top." },
+  { id:"chestextbn", name:"Chest Extension",            equipment:"Bands", type:"mobility", bodyPart:"Chest", perSide:false,     gif:"https://media.giphy.com/media/26xBwdIuRJiAIqHIA/giphy.gif",   cues:"Band behind back, arms out wide. Squeeze shoulder blades together and open chest. Hold 2 seconds at full extension. Control the return." },
 
   // ── Circuit 2 additions ──────────────────────────────────────────────────
-  { id:"butterflycr",name:"Butterfly Crunches",         equipment:"Bodyweight",  shared:null,         type:"core",     bodyPart:"Core",      gif:"https://media.giphy.com/media/1esrGRpNR0Sd47KyKd/giphy.gif",   cues:"Lie on back, soles of feet together in butterfly position. Hands behind head, crunch up bringing elbows toward knees. Lower with control." },
-  { id:"tricepext",  name:"Tricep Extension",           equipment:"Bands",       shared:null,         type:"strength", bodyPart:"Arms",      gif:"https://media.giphy.com/media/ZhQemHbCsw9MlmY4Cp/giphy.gif",   cues:"Band anchored overhead or underfoot. Extend arms from 90° at elbow to fully straight. Elbows stay pinned at sides. Slow 3-count return." },
-  { id:"rustwist",   name:"Russian Twists",             equipment:"Med Ball",    shared:"medball",    type:"core",     bodyPart:"Core",      gif:"https://media.giphy.com/media/3oKIPlKP1MrQFWXuXm/giphy.gif",   cues:"Sit with knees bent, heels just off floor. Hold ball at chest, rotate side to side touching ball to floor each rep. Keep chest tall." },
-  { id:"skaterjmp",  name:"Skater Jumps",               equipment:"Bodyweight",  shared:null,         type:"power",    bodyPart:"Cardio",    gif:"https://media.giphy.com/media/wqMYREwqjGeIYbtuBK/giphy.gif",   cues:"Leap laterally off one foot, land softly on opposite foot with knee slightly bent. Swing arms like a speed skater. Stay low and explosive." },
-  { id:"stepupwall", name:"Step Up onto Wall",          equipment:"Bodyweight",  shared:null,         type:"strength", bodyPart:"Legs",      gif:"https://media.giphy.com/media/GCfe8FEQQ3akJ5REmL/giphy.gif",   cues:"Step one foot up onto low wall or step, drive through that heel to bring whole body up. Step down controlled. Alternate lead leg each rep." },
-  { id:"kbrowsquat", name:"KB Upright Row to Squat",   equipment:"Kettlebell",  shared:"kettlebell", type:"strength", bodyPart:"Full Body", gif:"https://media.giphy.com/media/jUEZIBHpKVSNSuXB6V/giphy.gif",   cues:"Pull KB to chin in upright row, lower with control, then flow straight into a squat. Link the movements smoothly — row, lower, squat, stand, repeat." },
-  { id:"plankshouldertap",name:"Plank Shoulder Taps",  equipment:"Bodyweight",  shared:null,         type:"core",     bodyPart:"Core",      gif:"https://media.giphy.com/media/NkPeSnQNdQNZYSRluD/giphy.gif",   cues:"High plank. Tap opposite hand to shoulder alternately. Brace core hard to stop hips rocking side to side. The less movement the better." },
-  { id:"standcoretwist",name:"Standing Core Twist",    equipment:"Med Ball",    shared:"medball",    type:"core",     bodyPart:"Core",      gif:"https://media.giphy.com/media/cpKD9u3S25xYL8tcbr/giphy.gif",   cues:"Stand feet hip-width, hold ball at chest. Rotate torso fully side to side keeping hips facing forward. Controlled power — not momentum." },
-  { id:"dynplank",   name:"Dynamic Plank",              equipment:"Bodyweight",  shared:null,         type:"core",     bodyPart:"Core",      gif:"https://media.giphy.com/media/YRJjX9RbVu0LUVRyie/giphy.gif",   cues:"Alternate between forearm plank and high plank — one arm at a time. Keep hips level and still throughout. Set a steady rhythm." },
-  { id:"pressupball",name:"Press-Up / Jump Out on Ball",equipment:"4kg Med Ball",shared:"medball",    type:"power",    bodyPart:"Full Body", gif:"https://media.giphy.com/media/kiBhD3r18ChQM6cPym/giphy.gif",      cues:"One hand on ball, one on floor. Perform press-up, then roll or jump hands to swap sides. Keep core tight throughout the transition." },
+  { id:"butterflycr",name:"Butterfly Crunches",         equipment:"Bodyweight", type:"strength",     bodyPart:"Core", perSide:false,      gif:"https://media.giphy.com/media/1esrGRpNR0Sd47KyKd/giphy.gif",   cues:"Lie on back, soles of feet together in butterfly position. Hands behind head, crunch up bringing elbows toward knees. Lower with control." },
+  { id:"tricepext",  name:"Tricep Extension",           equipment:"Bands", type:"strength", bodyPart:"Arms", perSide:false,      gif:"https://media.giphy.com/media/ZhQemHbCsw9MlmY4Cp/giphy.gif",   cues:"Band anchored overhead or underfoot. Extend arms from 90° at elbow to fully straight. Elbows stay pinned at sides. Slow 3-count return." },
+  { id:"rustwist",   name:"Russian Twists",             equipment:"Med Ball", type:"strength",     bodyPart:"Core", perSide:false,      gif:"https://media.giphy.com/media/3oKIPlKP1MrQFWXuXm/giphy.gif",   cues:"Sit with knees bent, heels just off floor. Hold ball at chest, rotate side to side touching ball to floor each rep. Keep chest tall." },
+  { id:"skaterjmp",  name:"Skater Jumps",               equipment:"Bodyweight", type:"power",    bodyPart:"Legs", perSide:false,    gif:"https://media.giphy.com/media/wqMYREwqjGeIYbtuBK/giphy.gif",   cues:"Leap laterally off one foot, land softly on opposite foot with knee slightly bent. Swing arms like a speed skater. Stay low and explosive." },
+  { id:"stepupwall", name:"Step Up onto Wall",          equipment:"Bodyweight", type:"strength", bodyPart:"Legs", perSide:true,      gif:"https://media.giphy.com/media/GCfe8FEQQ3akJ5REmL/giphy.gif",   cues:"Step one foot up onto low wall or step, drive through that heel to bring whole body up. Step down controlled. Alternate lead leg each rep." },
+  { id:"kbrowsquat", name:"KB Upright Row to Squat",   equipment:"Kettlebell", type:"strength", bodyPart:"Full Body", perSide:false, gif:"https://media.giphy.com/media/jUEZIBHpKVSNSuXB6V/giphy.gif",   cues:"Pull KB to chin in upright row, lower with control, then flow straight into a squat. Link the movements smoothly — row, lower, squat, stand, repeat." },
+  { id:"plankshouldertap",name:"Plank Shoulder Taps",  equipment:"Bodyweight", type:"strength",     bodyPart:"Core", perSide:false,      gif:"https://media.giphy.com/media/NkPeSnQNdQNZYSRluD/giphy.gif",   cues:"High plank. Tap opposite hand to shoulder alternately. Brace core hard to stop hips rocking side to side. The less movement the better." },
+  { id:"standcoretwist",name:"Standing Core Twist",    equipment:"Med Ball", type:"strength",     bodyPart:"Core", perSide:false,      gif:"https://media.giphy.com/media/cpKD9u3S25xYL8tcbr/giphy.gif",   cues:"Stand feet hip-width, hold ball at chest. Rotate torso fully side to side keeping hips facing forward. Controlled power — not momentum." },
+  { id:"dynplank",   name:"Dynamic Plank",              equipment:"Bodyweight", type:"strength",     bodyPart:"Core", perSide:false,      gif:"https://media.giphy.com/media/YRJjX9RbVu0LUVRyie/giphy.gif",   cues:"Alternate between forearm plank and high plank — one arm at a time. Keep hips level and still throughout. Set a steady rhythm." },
+  { id:"pressupball",name:"Press-Up / Jump Out on Ball",equipment:"4kg Med Ball", type:"power",    bodyPart:"Full Body", perSide:false, gif:"https://media.giphy.com/media/kiBhD3r18ChQM6cPym/giphy.gif",      cues:"One hand on ball, one on floor. Perform press-up, then roll or jump hands to swap sides. Keep core tight throughout the transition." },
 ];
 
 const DEFAULT_IDS = ["goblet","pressup","mbslam","climbers","rdl","curtsey","hipthrust","kbthrust","curl","plank"];
@@ -329,21 +329,20 @@ const TYPE_COLORS = {
   strength: { bg:"#1a3a2a", accent:"#4ade80", label:"STRENGTH" },
   cardio:   { bg:"#3a1a1a", accent:"#f87171", label:"CARDIO"   },
   power:    { bg:"#2a1a3a", accent:"#c084fc", label:"POWER"    },
-  core:     { bg:"#3a2a1a", accent:"#fb923c", label:"CORE"     },
   mobility: { bg:"#1a2a3a", accent:"#60a5fa", label:"MOBILITY" },
 };
-const TYPE_OPTIONS       = ["strength","cardio","power","core","mobility"];
-const BODY_PART_OPTIONS  = ["Chest","Back","Shoulders","Arms","Core","Legs","Full Body","Cardio"];
-const EQUIP_COLORS  = { kettlebell:"#f87171", medball:"#c084fc" };
+const TYPE_OPTIONS       = ["strength","cardio","power","mobility"];
+const EMPTY_QUICK        = {name:"", type:"strength", equipment:"Bodyweight", cues:"", gif:"", bodyPart:"Core", perSide:false};
+const BODY_PART_OPTIONS  = ["Chest","Back","Shoulders","Arms","Core","Legs","Full Body"];
 const PERSON_COLORS = ["#60a5fa","#f472b6","#34d399","#fb923c"];
 
 const INITIAL_EQUIP_DB = [
-  { id:"eq_body",    label:"Bodyweight",      type:"Bodyweight",   weight:null,   sharedGroup:null,       alwaysAvail:true  },
-  { id:"eq_kb",      label:"12kg Kettlebell", type:"Kettlebell",   weight:"12kg", sharedGroup:"eq_kb",    alwaysAvail:false },
-  { id:"eq_mb",      label:"4kg Med Ball",    type:"Med Ball",     weight:"4kg",  sharedGroup:"eq_mb",    alwaysAvail:false },
-  { id:"eq_bands",   label:"Bands",           type:"Bands",        weight:null,   sharedGroup:null,       alwaysAvail:false },
-  { id:"eq_glider1", label:"Glider disc",     type:"Glider disc",  weight:null,   sharedGroup:"eq_glider1", alwaysAvail:false },
-  { id:"eq_glider2", label:"Glider discs",    type:"Glider discs", weight:null,   sharedGroup:"eq_glider2", alwaysAvail:false },
+  { id:"eq_body",    label:"Bodyweight",      type:"Bodyweight",   weight:null,   alwaysAvail:true  },
+  { id:"eq_kb",      label:"12kg Kettlebell", type:"Kettlebell",   weight:"12kg", alwaysAvail:false },
+  { id:"eq_mb",      label:"4kg Med Ball",    type:"Med Ball",     weight:"4kg",  alwaysAvail:false },
+  { id:"eq_bands",   label:"Bands",           type:"Bands",        weight:null,   alwaysAvail:false },
+  { id:"eq_glider1", label:"Glider disc",     type:"Glider disc",  weight:null,   alwaysAvail:false },
+  { id:"eq_glider2", label:"Glider discs",    type:"Glider discs", weight:null,   alwaysAvail:false },
 ];
 
 const store = createStore({
@@ -446,7 +445,7 @@ function fmtSec(s) { return s<60?`${s}s`:`${Math.floor(s/60)}m${s%60>0?" "+(s%60
 
 // ── Circuit optimiser ────────────────────────────────────────────────────────
 // Rules applied in order:
-// 1. No two adjacent exercises share the same "shared" equipment (kettlebell/medball)
+// 1. No two adjacent exercises use the same equipment (bodyweight and bands excepted)
 // 2. No two adjacent exercises hit the same primary muscle group
 // 3. Alternate upper/lower/core/cardio as much as possible
 // 4. Place high-intensity (power/cardio) exercises away from each other
@@ -455,6 +454,7 @@ function optimiseCircuit(exercises, numPeople=2) {
   if (exercises.length <= 1) return exercises;
 
   const MUSCLE_GROUP = (ex) => {
+    if (ex.type==="cardio") return "cardio";
     const bp = (ex.bodyPart||"").toLowerCase();
     if (bp==="legs") return "lower";
     if (bp==="chest"||bp==="back"||bp==="shoulders"||bp==="arms") return "upper";
@@ -483,7 +483,7 @@ function optimiseCircuit(exercises, numPeople=2) {
     }
     // Prefer core/mobility near end
     const last = seq[seq.length-1];
-    if (last.type==="core"||last.type==="mobility") s -= 5;
+    if (last.bodyPart==="Core"||last.type==="mobility") s -= 5;
     // Prefer compound strength/power near start
     const first = seq[0];
     if (first.type==="strength"||first.type==="power") s -= 3;
@@ -596,7 +596,7 @@ function CircuitTrainer() {
   const [equipDb, setEquipDb] = useState(() => normaliseEquipDb(store.initial("equipment")));
   const [previewPopup,  setPreviewPopup]  = useState(null);  // exercise object or null
   const [showQuickAdd,  setShowQuickAdd]  = useState(false);
-  const [quickForm,     setQuickForm]     = useState({name:"", type:"strength", equipment:"Bodyweight", cues:"", gif:"", bodyPart:"Core"});
+  const [quickForm,     setQuickForm]     = useState(EMPTY_QUICK);
   const [showQuickRecord, setShowQuickRecord] = useState(false);
 
   // ── Timed setup mode ──────────────────────────────────────────────────
@@ -1200,6 +1200,7 @@ function CircuitTrainer() {
                   outline:"none", marginBottom:10}}>
                 {BODY_PART_OPTIONS.map(bp=><option key={bp} value={bp}>{bp}</option>)}
               </select>
+              <PerSide value={quickForm.perSide} onChange={v=>setQuickForm(f=>({...f, perSide:v}))}/>
               {/* Demo video preview + record button */}
               {quickForm.gif ? (
                 <div style={{marginBottom:10, borderRadius:8, overflow:"hidden", position:"relative"}}>
@@ -1220,7 +1221,7 @@ function CircuitTrainer() {
               )}
               <div style={{display:"flex", gap:8}}>
                 <button
-                  onClick={()=>{ setShowQuickAdd(false); setQuickForm({name:"", type:"strength", equipment:"Bodyweight", cues:"", gif:"", bodyPart:"Core"}); }}
+                  onClick={()=>{ setShowQuickAdd(false); setQuickForm(EMPTY_QUICK); }}
                   style={{...S.btnSec, flex:1, textAlign:"center", fontSize:12, padding:"10px"}}>
                   Cancel
                 </button>
@@ -1228,11 +1229,11 @@ function CircuitTrainer() {
                   disabled={!quickForm.name.trim()}
                   onClick={async ()=>{
                     if (!quickForm.name.trim()) return;
-                    const newEx = { ...quickForm, id: Date.now().toString(36), shared:null };
+                    const newEx = { ...quickForm, id: Date.now().toString(36) };
                     if (!await saveRecord("exercises", newEx)) return;
                     setChosen(prev => [...prev, newEx]);
                     setShowQuickAdd(false);
-                    setQuickForm({name:"", type:"strength", equipment:"Bodyweight", cues:"", gif:"", bodyPart:"Core"});
+                    setQuickForm(EMPTY_QUICK);
                   }}
                   style={{flex:2, background:quickForm.name.trim()?"#4ade80":"#1e2a3a",
                     color:quickForm.name.trim()?"#042008":"#4a5568", border:"none", borderRadius:8,
@@ -1793,6 +1794,16 @@ function Slider({ label, value, min, max, step, onChange, accent }) {
   );
 }
 
+// ── "One side at a time" checkbox, used by both exercise forms ─────────────────
+function PerSide({ value, onChange }) {
+  return (
+    <label style={{display:"flex", alignItems:"center", gap:12, minHeight:44, marginBottom:12, fontSize:13, color:"#e8eaed", lineHeight:1.4, cursor:"pointer"}}>
+      <input type="checkbox" checked={!!value} onChange={e=>onChange(e.target.checked)} style={{width:20, height:20, accentColor:"#4ade80", flexShrink:0}}/>
+      One side at a time (preset sessions say "Switch sides" halfway)
+    </label>
+  );
+}
+
 // ── Record Demo Modal ─────────────────────────────────────────────────────────
 function RecordDemoModal({ onSave, onClose }) {
   const [stream,    setStream]    = useState(null);
@@ -2229,7 +2240,7 @@ function DataTab({ loadShared, inStyle }) {
 }
 
 // ── Admin Screen ──────────────────────────────────────────────────────────────
-const EMPTY_EX = { id:"", name:"", equipment:"", shared:null, cues:"", type:"strength", bodyPart:"Core", gif:"" };
+const EMPTY_EX = { id:"", name:"", equipment:"", cues:"", type:"strength", bodyPart:"Core", perSide:false, gif:"" };
 
 function AdminScreen({ db, saveRecord, removeRecord, loadShared, onBack, initAudio, beep, availEquip, toggleEquip, equipDb }) {
   const [adminTab,    setAdminTab]   = useState("exercises");
@@ -2269,8 +2280,9 @@ function AdminScreen({ db, saveRecord, removeRecord, loadShared, onBack, initAud
           model:"claude-sonnet-4-20250514", max_tokens:600,
           system:`You are a fitness expert. Given an exercise name and equipment, return ONLY a JSON object with:
 - cues: 1-2 sentence coaching cue shown during a workout
-- type: one of "strength", "cardio", "power", "core", "mobility"
-- bodyPart: one of "Chest", "Back", "Shoulders", "Arms", "Core", "Legs", "Full Body", "Cardio"
+- type: one of "strength", "cardio", "power", "mobility"
+- bodyPart: one of "Chest", "Back", "Shoulders", "Arms", "Core", "Legs", "Full Body"
+- perSide: true if one side is worked first and then the other, false if both sides work together or alternate
 No markdown, no explanation, just the JSON object.`,
           messages:[{role:"user",content:`Exercise: "${form.name}"\nEquipment: "${form.equipment}"`}]
         })
@@ -2278,7 +2290,7 @@ No markdown, no explanation, just the JSON object.`,
       const data = await res.json();
       const text = (data.content||[]).map(c=>c.text||"").join("");
       const parsed = JSON.parse(text.replace(/```json|```/g,"").trim());
-      setForm(f=>({...f, cues:parsed.cues||f.cues, type:parsed.type||f.type, bodyPart:parsed.bodyPart||f.bodyPart}));
+      setForm(f=>({...f, cues:parsed.cues||f.cues, type:parsed.type||f.type, bodyPart:parsed.bodyPart||f.bodyPart, perSide:typeof parsed.perSide==="boolean"?parsed.perSide:!!f.perSide}));
     } catch(e) {
       setLlmError("AI fill failed — fill manually.");
     } finally { setLlmLoading(false); }
@@ -2294,9 +2306,7 @@ No markdown, no explanation, just the JSON object.`,
     const weight = newEquipWeight.trim();
     const label  = weight ? `${weight} ${type}` : type;
     const id = Date.now().toString(36);
-    const noShare = ["bodyweight","bands"];
-    const sharedGroup = noShare.includes(type.toLowerCase()) ? null : id;
-    const newItem = { id, label, type, weight: weight||null, sharedGroup, alwaysAvail: false };
+    const newItem = { id, label, type, weight: weight||null, alwaysAvail: false };
     if (!await saveRecord("equipment", newItem)) return;
     toggleEquip(newItem.id);
     setNewEquipName("");
@@ -2582,6 +2592,8 @@ No markdown, no explanation, just the JSON object.`,
                     );})}
                   </div>
                 </div>
+
+                <PerSide value={form.perSide} onChange={v=>setForm(f=>({...f, perSide:v}))}/>
 
                 <div style={{display:"flex", gap:10}}>
                   <button onClick={cancel} style={{...S.btnSec, flex:1, textAlign:"center"}}>Cancel</button>
