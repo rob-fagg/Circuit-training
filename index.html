@@ -12,6 +12,26 @@
   html,body{margin:0;padding:0;background:#0d0f12;height:100%;overscroll-behavior:none;}
   input,textarea,button{font-family:'DM Mono','Courier New',monospace;}
   #root{min-height:100vh;}
+  /* Preset session: sized to be read from about two metres */
+  .ps{position:fixed;inset:0;display:flex;flex-direction:column;gap:2vmin;color:#f7fafc;font-family:system-ui,-apple-system,sans-serif;
+    padding:calc(2vmin + env(safe-area-inset-top)) calc(3vmin + env(safe-area-inset-right)) calc(2vmin + env(safe-area-inset-bottom)) calc(3vmin + env(safe-area-inset-left));}
+  .ps button{font-family:inherit;font-weight:700;font-size:clamp(18px,3.4vmin,30px);min-height:clamp(56px,10vmin,88px);padding:0 4vmin;border-radius:14px;cursor:pointer;white-space:nowrap;}
+  .ps-top{display:flex;justify-content:space-between;font-size:clamp(18px,3.8vmin,36px);font-weight:600;font-variant-numeric:tabular-nums;}
+  .ps-main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:4vmin;}
+  .ps-side{min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1vmin;}
+  .ps-media{flex:1;min-height:0;width:100%;border-radius:16px;overflow:hidden;}
+  .ps-media>*{width:100%;height:100%;object-fit:contain;display:block;}
+  .ps-media>img{background:#fff;}
+  .ps-count{font-size:30vmin;line-height:1;font-weight:800;font-variant-numeric:tabular-nums;}
+  .ps-side.pic .ps-count{font-size:22vmin;}
+  .ps-text{min-height:0;overflow:hidden;display:flex;flex-direction:column;justify-content:center;}
+  .ps-name{font-family:Georgia,serif;font-weight:700;font-size:calc(var(--fit)*1.5);line-height:1.1;}
+  .ps-kit{font-weight:700;font-size:calc(var(--fit)*1.1);line-height:1.2;margin-top:.4em;}
+  .ps-cues{font-size:var(--fit);line-height:1.3;margin-top:.6em;color:#e2e8f0;}
+  .ps-foot{display:flex;align-items:center;gap:2vmin;}
+  .ps-next{flex:1;min-width:0;font-size:clamp(18px,4vmin,38px);font-weight:600;line-height:1.2;}
+  .ps-switch{border-radius:14px;padding:1.5vmin 0;background:#fb923c;color:#1a0d00;text-align:center;font-weight:800;font-size:11vmin;line-height:1;}
+  @media (orientation:portrait){.ps-main{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(0,1fr);}}
 </style>
 </head>
 <body>
@@ -36,9 +56,9 @@
 // ─────────────────────────────────────────────────────────────────────────────
 function createStore({ url, storage, fetch, seeds, now = () => Date.now() }) {
   const LEGACY = { exercises: "ct_exercise_db", equipment: "ct_equip_db" };
-  const CACHE  = { exercises: "ct_v2_exercises", equipment: "ct_v2_equipment" };
+  const CACHE  = { exercises: "ct_v2_exercises", equipment: "ct_v2_equipment", workouts: "ct_v2_workouts", settings: "ct_v2_settings" };
   const SYNCED = "ct_v2_on", AUTH = "ct_auth";
-  const LISTS  = ["exercises", "equipment"];
+  const LISTS  = Object.keys(CACHE);
 
   const readJson = key => { try { return JSON.parse(storage.getItem(key)); } catch (e) { return null; } };
   const tryWrite = (key, value) => {
@@ -49,7 +69,8 @@ function createStore({ url, storage, fetch, seeds, now = () => Date.now() }) {
 
   const isSynced = () => storage.getItem(SYNCED) === "1";
   const stored = list => {
-    const items = readJson((isSynced() ? CACHE : LEGACY)[list]);
+    const key = (isSynced() ? CACHE : LEGACY)[list];
+    const items = key ? readJson(key) : null;
     return Array.isArray(items) && items.length ? items : null;
   };
   // Latest shared lists, kept here too in case this device's storage is too full to hold them
@@ -123,7 +144,7 @@ function createStore({ url, storage, fetch, seeds, now = () => Date.now() }) {
       if (isSynced()) throw fail("bad-data");
       return { state: "not-ready" };
     }
-    const data = { exercises: toList(v2.exercises), equipment: toList(v2.equipment) };
+    const data = Object.fromEntries(LISTS.map(l => [l, toList(v2[l])]));
     if (!data.exercises.length || !data.equipment.length) throw fail("bad-data");
     const cached = LISTS.map(l => tryWrite(CACHE[l], data[l])).every(Boolean);
     tryWrite(SYNCED, "1");
@@ -171,7 +192,7 @@ function createStore({ url, storage, fetch, seeds, now = () => Date.now() }) {
   // ── Backup: reads only. Never includes the sign-in session. ────────────────
   async function backup() {
     const browser = {};
-    [...Object.values(LEGACY), "ct_avail_equip", ...Object.values(CACHE)].forEach(key => {
+    [...Object.values(LEGACY), "ct_avail_equip", "ct_preset_finished", ...Object.values(CACHE)].forEach(key => {
       const raw = storage.getItem(key);
       if (raw == null) return;
       try { browser[key] = JSON.parse(raw); } catch (e) { browser[key] = { unreadable: raw }; }
@@ -188,6 +209,62 @@ function createStore({ url, storage, fetch, seeds, now = () => Date.now() }) {
 
   return { initial, status, signIn, signOut: forgetSession, pull, save, remove, backup };
 }
+</script>
+<script id="session-core">
+// ─────────────────────────────────────────────────────────────────────────────
+// PRESET SESSIONS — turns a saved workout into a timeline of moves and rests.
+// No screen or timer code here, so tests/session.test.js can check it exactly.
+// ─────────────────────────────────────────────────────────────────────────────
+const presetSessions = {
+  // Which version to play: the one after the last finished, in A, B, C order
+  next(workouts, sessionType, finishedId) {
+    const list = workouts.filter(w => w.sessionType === sessionType)
+      .sort((a, b) => String(a.version).localeCompare(String(b.version)));
+    return list[(list.findIndex(w => w.id === finishedId) + 1) % list.length] || null;
+  },
+
+  // Returns { steps, total, missing }. Each step is a "move" or a "rest" with start and end
+  // times in seconds. missing lists exercise IDs that no longer exist.
+  build({ workout, settings, exercises, minutes }) {
+    const byId = new Map(exercises.map(e => [e.id, e]));
+    const missing = new Set(), steps = [];
+    let time = 0;
+    const add = step => { steps.push({ ...step, start: time, end: time + step.seconds }); time += step.seconds; };
+    const move = (entry, seconds, extra) => {
+      const ex = byId.get(entry.id);
+      if (!ex) { missing.add(entry.id); return; }
+      // The workout entry decides the weight, and the equipment when it differs from the exercise's own
+      add({ kind: "move", seconds, ...extra,
+        exercise: { ...ex, weight: entry.weight || null, equipment: entry.equipment || ex.equipment } });
+    };
+
+    const warmUp = settings.warmUps[workout.sessionType === "mobility" ? "mobility" : "standard"][minutes];
+    warmUp.forEach((e, i) => move(e, e.seconds, { part: "Warm-up", number: i + 1, of: warmUp.length }));
+
+    const main = [...workout.exercises.slice(0, settings.exercisesByLength[minutes]), workout.cardio];
+    for (let round = 1; round <= settings.rounds; round++) {
+      main.forEach((e, i) => {
+        const place = { part: "Main", round, rounds: settings.rounds, number: i + 1, of: main.length };
+        move(e, settings.workSeconds, place);
+        if (round < settings.rounds || i < main.length - 1) add({ kind: "rest", seconds: settings.restSeconds, ...place });
+      });
+    }
+
+    const stretches = settings.stretches[minutes];
+    stretches.forEach((e, i) => move(e, e.seconds, { part: "Stretch", number: i + 1, of: stretches.length }));
+    return { steps, total: time, missing: [...missing] };
+  },
+
+  // Position of the step running at a time: -1 before the start, steps.length once finished
+  indexAt(steps, elapsed) {
+    if (elapsed < 0) return -1;
+    const i = steps.findIndex(s => elapsed < s.end);
+    return i < 0 ? steps.length : i;
+  },
+  onSecondSide: (step, elapsed) =>
+    !!step && step.kind === "move" && !!step.exercise.perSide && elapsed >= step.start + step.seconds / 2,
+  clock: seconds => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`,
+};
 </script>
 <script type="text/babel" data-presets="react,env">
 const { useState, useEffect, useRef } = React;
@@ -273,7 +350,7 @@ const store = createStore({
   url: FIREBASE_URL,
   storage: window.localStorage,
   fetch: (...args) => window.fetch(...args),
-  seeds: { exercises: INITIAL_DB, equipment: INITIAL_EQUIP_DB }
+  seeds: { exercises: INITIAL_DB, equipment: INITIAL_EQUIP_DB, workouts: [], settings: [] }
 });
 
 // ── Messages shown on top of any screen ──────────────────────────────────────
@@ -523,7 +600,7 @@ function CircuitTrainer() {
   const [showQuickRecord, setShowQuickRecord] = useState(false);
 
   // ── Timed setup mode ──────────────────────────────────────────────────
-  const [setupMode,     setSetupMode]     = useState("timed"); // "timed" | "manual"
+  const [setupMode,     setSetupMode]     = useState("preset"); // "preset" | "timed" | "manual"
   const [timedMins,     setTimedMins]     = useState(45);
   const [showCustomMin, setShowCustomMin] = useState(false);
   const [customMinStr,  setCustomMinStr]  = useState("");
@@ -546,6 +623,8 @@ function CircuitTrainer() {
       if (r.state === "synced") {
         setDb(normalise(r.exercises));
         setEquipDb(normaliseEquipDb(r.equipment));
+        setWorkouts(r.workouts);
+        setSettings(r.settings);
         if (!r.cached) notify(CACHE_FULL);
       }
       return r.state;
@@ -555,12 +634,15 @@ function CircuitTrainer() {
       return e.reason;
     }
   };
+  const [workouts, setWorkouts] = useState(() => store.initial("workouts"));
+  const [settings, setSettings] = useState(() => store.initial("settings"));
+  const [preset,   setPreset]   = useState(null);  // { workout, plan } while a preset session runs
   const screenRef = useRef(screen);
   screenRef.current = screen;
   useEffect(() => {
     loadShared();
     const onVisible = () => {
-      if (!document.hidden && !["countdown","active"].includes(screenRef.current)) loadShared();
+      if (!document.hidden && !["countdown","active","preset"].includes(screenRef.current)) loadShared();
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
@@ -791,6 +873,10 @@ function CircuitTrainer() {
 
   if (screen==="admin") return <AdminScreen db={db} saveRecord={saveRecord} removeRecord={removeRecord} loadShared={loadShared} onBack={()=>setScreen("setup")} initAudio={initAudio} beep={beep} availEquip={availEquip} toggleEquip={toggleEquip} equipDb={equipDb}/>;
 
+  if (screen==="preset") return <PresetSession {...preset} beep={beep} speak={speak}
+    resumeAudio={()=>{ try { audioRef.current.resume(); } catch(e){} }}
+    onFinish={()=>saveFinished(preset.workout)} onExit={()=>setScreen("setup")}/>;
+
   // ── SETUP ────────────────────────────────────────────────────────────
   if (screen==="setup") return (
     <div style={S.page}>
@@ -808,7 +894,7 @@ function CircuitTrainer() {
 
         {/* ── Mode tab switcher ── */}
         <div style={{display:"flex", gap:0, background:"#111520", borderRadius:10, padding:3, marginBottom:28}}>
-          {[["timed","⏱  Timed"],["manual","⚙  Manual"]].map(([mode,label])=>(
+          {[["preset","Preset"],["timed","⏱  Timed"],["manual","⚙  Manual"]].map(([mode,label])=>(
             <button key={mode} onClick={()=>setSetupMode(mode)} style={{
               flex:1, padding:"10px", borderRadius:8, border:"none",
               background: setupMode===mode ? "#1a2035" : "transparent",
@@ -819,6 +905,9 @@ function CircuitTrainer() {
             }}>{label}</button>
           ))}
         </div>
+
+        {setupMode==="preset" && <PresetSetup workouts={workouts} settings={settings.find(x=>x.id==="session")} db={db}
+          onStart={(workout, plan)=>{ initAudio(); setPreset({workout, plan}); setScreen("preset"); }}/>}
 
         {/* ── TIMED: duration picker ── */}
         {setupMode==="timed" && (
@@ -878,6 +967,8 @@ function CircuitTrainer() {
           </>
         )}
 
+        {/* ── Custom sessions only (timed and manual) ── */}
+        {setupMode!=="preset" && <>
         <div style={{marginBottom:28}}>
           <div style={S.label}>People</div>
           <div style={{display:"flex", gap:10}}>{[1,2,3,4].map(n=><button key={n} onClick={()=>setNumPeople(n)} style={S.seg(numPeople===n, "#4ade80")}>{n}</button>)}</div>
@@ -949,6 +1040,7 @@ function CircuitTrainer() {
           }
           setScreen("review");
         }} style={S.btnPri}>Review Exercises →</button>
+        </>}
       </div>
     </div>
   );
@@ -1828,6 +1920,198 @@ function RecordDemoModal({ onSave, onClose }) {
             </div>
           )}
         </div>
+      </div>
+    </div>
+  );
+}
+
+// ── Preset sessions ───────────────────────────────────────────────────────────
+const SESSION_TYPES   = [["upper-core","Upper body and core"],["legs-core","Legs and core"],["mobility","Mobility"]];
+const SESSION_MINUTES = [20,30,45];
+const LEAD_SECONDS    = 10;  // time to step back from the iPad; not part of the session length
+
+// Last finished workout for each session type, kept on this device
+const FINISHED_KEY = "ct_preset_finished";
+const readFinished = () => { try { return JSON.parse(localStorage.getItem(FINISHED_KEY)) || {}; } catch { return {}; } };
+const saveFinished = w => {
+  try { localStorage.setItem(FINISHED_KEY, JSON.stringify({...readFinished(), [w.sessionType]:w.id})); }
+  catch { notify("Couldn't save which version comes next. This device's storage is full."); }
+};
+
+function PresetSetup({ workouts, settings, db, onStart }) {
+  const [type,    setType]    = useState(SESSION_TYPES[0][0]);
+  const [minutes, setMinutes] = useState(30);
+  const workout = presetSessions.next(workouts, type, readFinished()[type]);
+  const note = {fontSize:14, color:"#a0aec0", lineHeight:1.6};
+  if (!settings || !workouts.length) return (
+    <div style={{...S.card, ...note}}>The preset workouts aren't on this device yet. Once they've been imported, sign in under Admin, Backup &amp; sync.</div>
+  );
+  const plan = workout && presetSessions.build({ workout, settings, exercises:db, minutes });
+  return (
+    <div>
+      <div style={{marginBottom:28}}>
+        <div style={S.label}>Session</div>
+        <div style={{display:"flex", flexDirection:"column", gap:10}}>
+          {SESSION_TYPES.map(([id,label])=>(
+            <button key={id} aria-pressed={type===id} onClick={()=>setType(id)} style={{...S.seg(type===id,"#4ade80"), flex:"none", height:64}}>{label}</button>
+          ))}
+        </div>
+      </div>
+      <div style={{marginBottom:28}}>
+        <div style={S.label}>Minutes</div>
+        <div style={{display:"flex", gap:10}}>
+          {SESSION_MINUTES.map(m=><button key={m} aria-pressed={minutes===m} onClick={()=>setMinutes(m)} style={{...S.seg(minutes===m,"#4ade80"), height:64}}>{m}</button>)}
+        </div>
+      </div>
+      {!workout ? <div style={note}>There's no workout saved for this session type.</div>
+        : plan.missing.length ? <div role="alert" style={{...note, color:"#feb2b2"}}>{workout.name} can't start, because it uses exercises that have been deleted: {plan.missing.join(", ")}.</div>
+        : <>
+            <button onClick={()=>onStart(workout, plan)} style={{...S.btnPri, padding:"22px", fontSize:18}}>Start</button>
+            <div style={{...note, marginTop:12, textAlign:"center"}}>Version {workout.version} is next · {presetSessions.clock(plan.total)}</div>
+          </>}
+    </div>
+  );
+}
+
+// Keeps the screen on while mounted. Returns false if the device won't allow it.
+function useAwake(active) {
+  const [held, setHeld] = useState(true);
+  useEffect(() => {
+    if (!active) return;
+    let lock, over = false;
+    const hold = async () => {
+      if (document.hidden) return;
+      try {
+        const l = await navigator.wakeLock.request("screen");
+        if (over) l.release(); else { lock = l; setHeld(true); }
+      } catch { if (!over && !document.hidden) setHeld(false); }
+    };
+    hold();
+    document.addEventListener("visibilitychange", hold);  // the device drops the lock when you leave the app
+    return () => { over = true; document.removeEventListener("visibilitychange", hold); if (lock) lock.release(); };
+  }, [active]);
+  return held;
+}
+
+function SessionMedia({ exercise, onFail }) {
+  const src = exercise.gif;
+  return (
+    <div className="ps-media">
+      {src.startsWith("data:video/")
+        ? <video key={src} src={src} autoPlay muted loop playsInline onError={()=>onFail(src)}/>
+        : <img key={src} src={src} alt="" onError={()=>onFail(src)}/>}
+    </div>
+  );
+}
+
+function PresetSession({ workout, plan, onFinish, onExit, beep, speak, resumeAudio }) {
+  const { steps, total } = plan;
+  const [elapsed, setElapsed] = useState(-LEAD_SECONDS);
+  const [paused,  setPaused]  = useState(false);
+  const [broken,  setBroken]  = useState(()=>new Set());
+  const index  = presetSessions.indexAt(steps, elapsed);
+  const done   = index === steps.length;
+  const step   = steps[index];
+  const second = presetSessions.onSecondSide(step, elapsed);
+  const switching = second && elapsed < step.start + step.seconds/2 + 5;
+  const awake  = useAwake(!done);
+  const textRef = useRef(null);
+
+  // Real time between ticks, so it can't drift. A long gap means the iPad was locked or in
+  // another app: the session waits, then carries on by itself.
+  useEffect(() => {
+    if (paused || done) return;
+    let last = performance.now();
+    const t = setInterval(() => {
+      const now = performance.now(), gap = (now - last) / 1000;
+      last = now;
+      if (gap < 2.5) setElapsed(e => e + gap); else resumeAudio();
+    }, 200);
+    return () => clearInterval(t);
+  }, [paused, done]);
+
+  // Load pictures up front, so each one is ready when its exercise comes up
+  useEffect(() => {
+    const urls = new Set(steps.map(s => s.exercise && s.exercise.gif).filter(u => u && !u.startsWith("data:")));
+    const images = [...urls].map(u => { const i = new Image(); i.src = u; return i; });
+    return () => images.forEach(i => { i.src = ""; });
+  }, []);
+
+  // Sounds: falling tone at the end of a move, rising tone at the start, three beeps to switch sides
+  const lastIndex = useRef(-1);
+  useEffect(() => {
+    if (index === lastIndex.current) return;
+    const before = steps[lastIndex.current];
+    lastIndex.current = index;
+    const ended = before && before.kind === "move";
+    if (ended) { beep(660,0.18,0.6); beep(440,0.3,0.6,0.2); }
+    if (step && step.kind === "move") { const d = ended ? 0.7 : 0; beep(880,0.15,0.6,d); beep(1320,0.25,0.6,d+0.18); }
+    if (done) onFinish();
+  }, [index]);
+  useEffect(() => {
+    if (second) { [0,0.2,0.4].forEach(d => beep(1000,0.12,0.6,d)); speak("Switch sides",1.0); }
+  }, [second]);
+
+  // During rest and the lead-in, show the move that's coming
+  const shown = !step ? steps[0] : step.kind === "rest" ? steps[index+1] : step;
+  const ex    = done ? null : shown.exercise;
+  const hasPicture = !!ex && !!ex.gif && !broken.has(ex.gif);
+
+  // Largest text that fits, so long names and cues are never cut off
+  useEffect(() => {
+    const fit = () => {
+      const el = textRef.current;
+      if (!el) return;
+      let size = Math.min(window.innerWidth, window.innerHeight) * 0.062;
+      do { el.style.setProperty("--fit", `${size}px`); size -= 1; } while (size > 16 && el.scrollHeight > el.clientHeight);
+    };
+    fit();
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  }, [ex, hasPicture, second, switching, awake, step && step.kind]);
+
+  const grey = {background:"#1a2035", color:"#f7fafc", border:"1px solid #4a5568"};
+  if (done) return (
+    <div className="ps" style={{background:"#0d0f12", alignItems:"center", justifyContent:"center", textAlign:"center"}}>
+      <div style={{fontFamily:"Georgia,serif", fontWeight:700, fontSize:"10vmin"}}>Session complete</div>
+      <div style={{fontSize:"5vmin", color:"#e2e8f0"}}>{workout.name}</div>
+      <button onClick={onExit} style={{marginTop:"4vmin", background:"#4ade80", color:"#042008", border:"none"}}>Done</button>
+    </div>
+  );
+
+  const waiting = !step || step.kind === "rest";
+  const kit  = e => [e.weight, e.equipment !== "Bodyweight" || !e.weight ? e.equipment : null].filter(Boolean).join(" · ");
+  const next = steps.slice(index+1).find(s => s.kind === "move");
+  const left = Math.ceil((step ? step.end : 0) - elapsed - 1e-6);
+  const place = shown.part === "Main" ? `Round ${shown.round} of ${shown.rounds} · ${shown.number} of ${shown.of}` : `${shown.part} · ${shown.number} of ${shown.of}`;
+  const accent = paused ? "#a0aec0" : waiting ? "#93c5fd" : left <= 10 ? "#fca5a5" : "#4ade80";
+  const skip = () => { resumeAudio(); setElapsed(step ? step.end : 0); };
+
+  return (
+    <div className="ps" style={{background: waiting ? "#0c2340" : "#0d0f12"}}>
+      {switching ? <div className="ps-switch" role="alert">Switch sides</div> :
+      <div className="ps-top">
+        <span>{place}</span>
+        <span>{presetSessions.clock(Math.ceil(total - Math.max(elapsed,0)))} left</span>
+      </div>}
+      <div className="ps-main">
+        <div className={`ps-side${hasPicture?" pic":""}`}>
+          {hasPicture && <SessionMedia exercise={ex} onFail={src=>setBroken(b=>new Set(b).add(src))}/>}
+          <div className="ps-count" role="timer" style={{color:accent}}>{left}</div>
+        </div>
+        <div className="ps-text" ref={textRef}>
+          {waiting && <div className="ps-kit" style={{color:"#93c5fd", margin:"0 0 .3em"}}>{step ? "Rest. Next up:" : "Get ready"}</div>}
+          <div className="ps-name">{ex.name}</div>
+          <div className="ps-kit" style={{color:"#fcd34d"}}>{kit(ex)}{!waiting && ex.perSide ? ` · ${second?"second":"first"} side` : ""}</div>
+          {ex.cues && <div className="ps-cues">{ex.cues}</div>}
+        </div>
+      </div>
+      {!awake && <div style={{fontSize:18, color:"#fcd34d"}}>This device won't let the app keep the screen on. Set Auto-Lock to Never in Settings, Display &amp; Brightness.</div>}
+      <div className="ps-foot">
+        <div className="ps-next">{paused ? "Paused" : waiting ? "" : next ? <>Next: {next.exercise.name}{next.exercise.weight ? `, ${next.exercise.weight}` : ""}</> : "Last one"}</div>
+        {paused && <button onClick={onExit} style={{...grey, color:"#fca5a5"}}>End session</button>}
+        <button onClick={()=>{ resumeAudio(); setPaused(p=>!p); }} style={paused ? {background:"#4ade80", color:"#042008", border:"none"} : grey}>{paused?"Resume":"Pause"}</button>
+        <button onClick={skip} style={grey}>Skip</button>
       </div>
     </div>
   );
