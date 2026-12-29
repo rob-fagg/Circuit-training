@@ -26,9 +26,9 @@ const workout = (sessionType, version) => ({
 });
 const build = (minutes, type = "legs-core") => P.build({ workout: workout(type, "A"), settings, exercises, minutes });
 
-test("totals are 19:40, 29:40 and 45:00", () => {
+test("totals are 20:00, 30:00 and 45:20", () => {
   for (const type of ["legs-core", "upper-core", "mobility"])
-    assert.deepEqual([20, 30, 45].map(m => P.clock(build(m, type).total)), ["19:40", "29:40", "45:00"]);
+    assert.deepEqual([20, 30, 45].map(m => P.clock(build(m, type).total)), ["20:00", "30:00", "45:20"]);
 });
 
 test("order: warm-up, two rounds ending in cardio, stretch", () => {
@@ -40,11 +40,11 @@ test("order: warm-up, two rounds ending in cardio, stretch", () => {
   assert.equal(build(20, "mobility").steps[0].exercise.id, "warm");
 });
 
-test("rest follows every main exercise except the last, and nothing else", () => {
+test("rest follows the warm-up and every main exercise except the last", () => {
   const { steps } = build(30);
   steps.forEach((s, i) => {
     const last = s.round === 2 && s.number === s.of;
-    if (s.kind === "move") assert.equal(steps[i + 1]?.kind === "rest", s.part === "Main" && !last);
+    if (s.kind === "move") assert.equal(steps[i + 1]?.kind === "rest", s.part === "Main" ? !last : s.part === "Warm-up" && s.number === s.of);
     else assert.equal(s.seconds, 20);
   });
 });
@@ -63,14 +63,52 @@ test("weight and equipment come from the workout entry", () => {
   assert.deepEqual([e.weight, e.equipment], ["16kg", "Kettlebell"]);
 });
 
-test("versions rotate A, B, C, A and each type is separate", () => {
-  const all = ["C", "A", "B"].flatMap(v => [workout("legs-core", v), workout("mobility", v)]);
-  const seen = [];
-  for (let last, i = 0; i < 4; i++) { last = P.next(all, "legs-core", last).id; seen.push(last); }
-  assert.deepEqual(seen, ["legs-core-A", "legs-core-B", "legs-core-C", "legs-core-A"]);
-  assert.equal(P.next(all, "mobility", undefined).id, "mobility-A");
-  assert.equal(P.next(all, "mobility", "deleted").id, "mobility-A");
-  assert.equal(P.next(all, "unknown", undefined), null);
+const parts = ["Back", "Chest", "Shoulders", "Core", "Arms", "Legs", "Full Body"];
+const library = [
+  ...parts.flatMap(bodyPart => ["strength", "mobility"].flatMap(type => [1, 2, 3, 4, 5].map(n =>
+    ({ id: `${bodyPart}-${type}-${n}`, type, bodyPart, equipment: "Bodyweight", weight: "", preset: n < 5 })))),
+  ...[1, 2, 3].map(n => ({ id: `cardio-${n}`, type: "cardio", bodyPart: "Core", equipment: "Bodyweight", weight: "", preset: n < 3 }))
+];
+const byId = new Map(library.map(e => [e.id, e]));
+const generate = (sessionType, count, extra) => P.generate({ exercises: library, sessionType, count, ...extra });
+
+test("generated sessions use only ticked, matching exercises, without repeats", () => {
+  const allowed = { "upper-core": parts.slice(0, 5), "legs-core": ["Core", "Legs", "Full Body"], mobility: parts };
+  for (const type of Object.keys(allowed)) for (const count of [5, 8, 12]) for (let i = 0; i < 50; i++) {
+    const w = generate(type, count), list = w.exercises.map(e => byId.get(e.id));
+    assert.equal(new Set(list).size, count);
+    for (const e of list) assert.ok(e.preset && allowed[type].includes(e.bodyPart) && e.type === (type === "mobility" ? "mobility" : "strength"));
+    assert.match(w.cardio.id, /^cardio-[12]$/);
+  }
+});
+
+test("generated sessions are balanced between body parts", () => {
+  const areas = type => generate(type, 5).exercises.map(e => byId.get(e.id).bodyPart);
+  assert.deepEqual(areas("upper-core"), ["Back", "Chest", "Shoulders", "Core", "Arms"]);
+  assert.equal(areas("legs-core").filter(p => p === "Core").length, 1);
+});
+
+test("exercises from last time are avoided while there are others", () => {
+  const first = generate("upper-core", 5), avoid = new Set([...first.exercises, first.cardio].map(e => e.id));
+  const second = generate("upper-core", 5, { avoid });
+  assert.ok([...second.exercises, second.cardio].every(e => !avoid.has(e.id)));
+});
+
+test("too few ticked exercises gives a short list, not repeats", () => {
+  assert.equal(generate("legs-core", 50).exercises.length, 12);
+  assert.equal(P.generate({ exercises: [], sessionType: "mobility", count: 5 }).cardio, null);
+});
+
+test("ticks and weights start from the saved workouts, then come from the exercise", () => {
+  const saved = [{ rev: 1, exercises: [{ id: "a", weight: "12kg" }, { id: "b", weight: "5kg", equipment: "Dumbbells" }], cardio: { id: "c" } },
+    { rev: 3, exercises: [{ id: "a", weight: "20kg" }], cardio: { id: "c" } }];
+  const get = ex => { const { preset, weight, equipment } = P.withPresets([{ equipment: "Own", ...ex }], saved)[0]; return [preset, weight, equipment]; };
+  assert.deepEqual(get({ id: "a" }), [true, "20kg", "Own"]);
+  assert.deepEqual(get({ id: "b" }), [true, "5kg", "Dumbbells"]);
+  assert.deepEqual(get({ id: "b", preset: false }), [false, "5kg", "Dumbbells"]);
+  assert.deepEqual(get({ id: "b", weight: "" }), [true, "", "Own"]);
+  assert.deepEqual(get({ id: "c" }), [true, "", "Own"]);
+  assert.deepEqual(get({ id: "z" }), [false, "", "Own"]);
 });
 
 test("deleted exercises are reported", () => {
@@ -83,10 +121,7 @@ test("position before, during and after", () => {
   assert.deepEqual([-1, 0, 29.9, 30, total - 0.1, total].map(t => P.indexAt(steps, t)), [-1, 0, 0, 1, steps.length - 1, steps.length]);
 });
 
-test("finds where an exercise is used", () => {
-  const all = [workout("legs-core", "A"), { ...workout("mobility", "A"), exercises: [{ id: "x" }] }];
-  assert.deepEqual(P.usedIn("m3", all, settings).workouts.map(w => w.id), ["legs-core-A"]);
-  assert.equal(P.usedIn("cardio", all, settings).workouts.length, 2);
-  assert.deepEqual(["side", "stretch", "m3"].map(id => P.usedIn(id, all, settings).fixed), [true, true, false]);
-  assert.deepEqual(P.usedIn("m3", [], undefined), { workouts: [], fixed: false });
+test("warm-up and stretch exercises are fixed", () => {
+  assert.deepEqual(["side", "stretch", "m3"].map(id => P.isFixed(id, settings)), [true, true, false]);
+  assert.equal(P.isFixed("side", undefined), false);
 });
