@@ -13,10 +13,10 @@
   input,textarea,button{font-family:'DM Mono','Courier New',monospace;}
   #root{min-height:100vh;}
   /* Preset session: sized to be read from about two metres */
-  .ps{position:fixed;inset:0;display:flex;flex-direction:column;gap:2vmin;color:#f7fafc;font-family:system-ui,-apple-system,sans-serif;
+  .ps{position:fixed;top:0;right:0;bottom:0;left:0;display:flex;flex-direction:column;gap:2vmin;color:#f7fafc;font-family:system-ui,-apple-system,sans-serif;
     padding:calc(2vmin + env(safe-area-inset-top)) calc(3vmin + env(safe-area-inset-right)) calc(2vmin + env(safe-area-inset-bottom)) calc(3vmin + env(safe-area-inset-left));}
-  .ps button{font-family:inherit;font-weight:700;font-size:clamp(18px,3.4vmin,30px);min-height:clamp(56px,10vmin,88px);padding:0 4vmin;border-radius:14px;cursor:pointer;white-space:nowrap;}
-  .ps-top{display:flex;justify-content:space-between;font-size:clamp(18px,3.8vmin,36px);font-weight:600;font-variant-numeric:tabular-nums;}
+  .ps button{font-family:inherit;font-weight:700;font-size:3.4vmin;font-size:clamp(18px,3.4vmin,30px);min-height:10vmin;min-height:clamp(56px,10vmin,88px);padding:0 4vmin;border-radius:14px;cursor:pointer;white-space:nowrap;}
+  .ps-top{display:flex;justify-content:space-between;font-size:3.8vmin;font-size:clamp(18px,3.8vmin,36px);font-weight:600;font-variant-numeric:tabular-nums;}
   .ps-main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:4vmin;}
   .ps-side{min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1vmin;}
   .ps-media{flex:1;min-height:0;width:100%;border-radius:16px;overflow:hidden;}
@@ -29,13 +29,26 @@
   .ps-kit{font-weight:700;font-size:calc(var(--fit)*1.1);line-height:1.2;margin-top:.4em;}
   .ps-cues{font-size:var(--fit);line-height:1.3;margin-top:.6em;color:#e2e8f0;}
   .ps-foot{display:flex;align-items:center;gap:2vmin;}
-  .ps-next{flex:1;min-width:0;font-size:clamp(18px,4vmin,38px);font-weight:600;line-height:1.2;}
+  .ps-next{flex:1;min-width:0;font-size:4vmin;font-size:clamp(18px,4vmin,38px);font-weight:600;line-height:1.2;}
   .ps-switch{border-radius:14px;padding:1.5vmin 0;background:#fb923c;color:#1a0d00;text-align:center;font-weight:800;font-size:11vmin;line-height:1;}
   @media (orientation:portrait){.ps-main{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(0,1fr);}}
+  .stick{position:-webkit-sticky;position:sticky;bottom:0;}
+  /* Older Safari ignores gap in flex layouts (see the no-gap script) */
+  .no-gap .ps,.no-gap .ps-side,.no-gap .ps-foot{gap:0;}
+  .no-gap .ps>*+*{margin-top:2vmin;}
+  .no-gap .ps-side>*+*{margin-top:1vmin;}
+  .no-gap .ps-foot>*+*{margin-left:2vmin;}
 </style>
 </head>
 <body>
-<div id="root"></div>
+<div id="root"><p id="loading" style="margin:0;padding:40px 24px;color:#a0aec0;font:18px/1.5 -apple-system,sans-serif">Loading…</p></div>
+<script>
+// Keep to old JavaScript here, so it can report when the rest can't run
+window.addEventListener("error", function (e) {
+  var p = document.getElementById("loading");
+  if (p) p.textContent = "The app couldn't start. Check the connection and reload. (" + (e.message || "A file didn't load") + ")";
+}, true);
+</script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
@@ -133,9 +146,10 @@ function createStore({ url, storage, fetch, seeds, now = () => Date.now() }) {
     if (!r.ok) throw fail("offline");
     return r.json();
   }
+  const orderOf = e => e.order == null ? Infinity : e.order;
   const toList = obj => Object.values(obj || {})
     .filter(e => e && e.id && !e.deleted)
-    .sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity) || String(a.id).localeCompare(String(b.id)));
+    .sort((a, b) => orderOf(a) - orderOf(b) || String(a.id).localeCompare(String(b.id)));
 
   // Load the shared copy. Never uploads. Until v2 is marked ready, the device's own copy is left alone.
   const pull = () => inTurn(async () => {
@@ -172,7 +186,7 @@ function createStore({ url, storage, fetch, seeds, now = () => Date.now() }) {
     try {
       const base = record.rev || 0;
       const body = { ...record, rev: base + 1 };
-      if (body.order == null) body.order = items.reduce((m, e) => Math.max(m, e.order ?? -1), -1) + 1;
+      if (body.order == null) body.order = items.reduce((m, e) => Math.max(m, e.order == null ? -1 : e.order), -1) + 1;
       const path = `v2/${list}/${encodeURIComponent(record.id)}`;
       const r = await request(path, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       if (r.ok) return settle(body, { ok: true });
@@ -237,7 +251,7 @@ const presetSessions = {
       .forEach(w => [...w.exercises, w.cardio].forEach(e => { if (!saved.has(e.id)) saved.set(e.id, e); }));
     return exercises.map(ex => {
       const s = saved.get(ex.id), own = ex.weight != null || !s;
-      return { ...ex, preset: ex.preset ?? !!s,
+      return { ...ex, preset: ex.preset == null ? !!s : ex.preset,
         weight: (own ? ex.weight : s.weight) || "", equipment: (!own && s.equipment) || ex.equipment };
     });
   },
@@ -310,6 +324,36 @@ const presetSessions = {
   },
   clock: seconds => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`,
 };
+</script>
+<script id="no-gap">
+// Safari before 14.1 (including iOS 12) has no gap in flex layouts. There, use margins instead.
+(function () {
+  var box = document.createElement("div");
+  box.style.cssText = "display:flex;flex-direction:column;row-gap:1px;position:absolute";
+  box.appendChild(document.createElement("i")); box.appendChild(document.createElement("i"));
+  document.body.appendChild(box);
+  var supported = box.scrollHeight === 1;
+  box.remove();
+  if (supported) return;
+  document.documentElement.classList.add("no-gap");
+  var sheet = document.head.appendChild(document.createElement("style")), seen = {};
+  var create = React.createElement;
+  React.createElement = function (type, props) {
+    var st = props && props.style;
+    if (typeof type !== "string" || !st || !st.gap || !/flex$/.test(st.display || "")) return create.apply(null, arguments);
+    var gap = typeof st.gap === "number" ? st.gap + "px" : st.gap;
+    var kind = /^column/.test(st.flexDirection || "") ? "col" : st.flexWrap === "wrap" ? "wrap" : "row";
+    var key = kind + "-" + gap;
+    if (!seen[key]) {
+      seen[key] = true;
+      sheet.appendChild(document.createTextNode('[data-gap="' + key + '"]>' + (kind === "wrap"
+        ? "*{margin:0 " + gap + " " + gap + " 0}" : "*+*{margin-" + (kind === "col" ? "top:" : "left:") + gap + "}")));
+    }
+    var args = [].slice.call(arguments);
+    args[1] = Object.assign({}, props, { "data-gap": key, style: Object.assign({}, st, { gap: undefined }) });
+    return create.apply(null, args);
+  };
+})();
 </script>
 <script type="text/babel" data-presets="react,env">
 const { useState, useEffect, useRef } = React;
@@ -731,6 +775,7 @@ function CircuitTrainer() {
   }, []);
 
   function toggleFullscreen() {
+    if (!document.documentElement.requestFullscreen) return;
     if (!document.fullscreenElement) {
       document.documentElement.requestFullscreen().catch(()=>{});
     } else {
@@ -1491,7 +1536,7 @@ function CircuitTrainer() {
 
       {/* Info popup modal */}
       {previewPopup && (
-        <div onClick={()=>setPreviewPopup(null)} style={{position:"fixed", inset:0, zIndex:100,
+        <div onClick={()=>setPreviewPopup(null)} style={{position:"fixed", top:0, right:0, bottom:0, left:0, zIndex:100,
           background:"rgba(0,0,0,0.75)", display:"flex", alignItems:"center", justifyContent:"center",
           padding:20, boxSizing:"border-box"}}>
           <div onClick={e=>e.stopPropagation()} style={{background:"#141c2b", border:"1px solid #2d3a50",
@@ -1541,7 +1586,7 @@ function CircuitTrainer() {
         alignItems:"center", justifyContent:"center", fontFamily:"'DM Mono','Courier New',monospace",
         position:"relative", overflow:"hidden"}}>
         {/* Ambient pulse */}
-        <div style={{position:"fixed", inset:0, zIndex:0,
+        <div style={{position:"fixed", top:0, right:0, bottom:0, left:0, zIndex:0,
           background:`radial-gradient(ellipse at 50% 40%, ${urgent?"#1a0a00":"#0a1a0a"} 0%, #0d0f12 60%)`,
           transition:"background 1s ease", pointerEvents:"none"}}/>
         <div style={{position:"relative", zIndex:1, display:"flex", flexDirection:"column",
@@ -1560,7 +1605,7 @@ function CircuitTrainer() {
                 strokeDasharray={circ30} strokeDashoffset={dash30} strokeLinecap="round"
                 style={{transition:"stroke-dashoffset 1s linear, stroke 0.5s"}}/>
             </svg>
-            <div style={{position:"absolute", inset:0, display:"flex", alignItems:"center",
+            <div style={{position:"absolute", top:0, right:0, bottom:0, left:0, display:"flex", alignItems:"center",
               justifyContent:"center"}}>
               <span style={{fontSize:72, fontWeight:700, lineHeight:1,
                 color:urgent?"#f87171":"#4ade80", fontFamily:"'DM Mono',monospace",
@@ -1642,7 +1687,7 @@ function CircuitTrainer() {
     <div style={{height:"100vh", background:"#0d0f12", color:"#e8eaed", fontFamily:"'DM Mono','Courier New',monospace", display:"flex", flexDirection:"column", boxSizing:"border-box", position:"relative", overflow:"hidden"}}>
 
       {/* Ambient glow */}
-      <div style={{position:"fixed", inset:0, zIndex:0, background:isResting?"radial-gradient(ellipse at 50% 0%, #0b2210 0%, #0d0f12 55%)":`radial-gradient(ellipse at 50% 0%, ${mType.bg} 0%, #0d0f12 55%)`, transition:"background 0.7s ease", pointerEvents:"none"}}/>
+      <div style={{position:"fixed", top:0, right:0, bottom:0, left:0, zIndex:0, background:isResting?"radial-gradient(ellipse at 50% 0%, #0b2210 0%, #0d0f12 55%)":`radial-gradient(ellipse at 50% 0%, ${mType.bg} 0%, #0d0f12 55%)`, transition:"background 0.7s ease", pointerEvents:"none"}}/>
 
       {/* ── TOP BAR ── */}
       <div style={{position:"relative", zIndex:1, display:"flex", justifyContent:"space-between", alignItems:"center", padding:"12px 18px 0", flexShrink:0}}>
@@ -1681,7 +1726,7 @@ function CircuitTrainer() {
               strokeDasharray={circ} strokeDashoffset={dash} strokeLinecap="round"
               style={{transition:"stroke-dashoffset 1s linear, stroke 0.3s"}}/>
           </svg>
-          <div style={{position:"absolute", inset:0, display:"flex", alignItems:"center", justifyContent:"center"}}>
+          <div style={{position:"absolute", top:0, right:0, bottom:0, left:0, display:"flex", alignItems:"center", justifyContent:"center"}}>
             <div style={{fontSize:42, fontWeight:700, lineHeight:1, color:ringColor, transition:"color 0.3s", fontFamily:"'DM Mono',monospace"}}>{timeLeft}</div>
           </div>
         </div>
@@ -1789,7 +1834,7 @@ function PersonCard({ slot, color, name, isResting, large, showName }) {
             : <img src={slot.gif} alt={slot.name} onError={()=>setGifErr(true)}
                 style={{width:"100%", height:"100%", objectFit:"cover", opacity:0.85}}/>
           }
-          <div style={{position:"absolute", inset:0, background:"linear-gradient(to bottom, transparent 40%, #1a2035 100%)"}}/>
+          <div style={{position:"absolute", top:0, right:0, bottom:0, left:0, background:"linear-gradient(to bottom, transparent 40%, #1a2035 100%)"}}/>
         </div>
       )}
 
@@ -1867,6 +1912,7 @@ function RecordDemoModal({ onSave, onClose }) {
 
   useEffect(() => {
     let s;
+    if (!window.MediaRecorder || !navigator.mediaDevices) { setCamError("This device is too old to record video. Use a newer one."); return; }
     navigator.mediaDevices.getUserMedia({
       video: { width:{ideal:480}, height:{ideal:480}, facingMode:"environment" },
       audio: false
@@ -1917,7 +1963,7 @@ function RecordDemoModal({ onSave, onClose }) {
   };
 
   return (
-    <div onClick={onClose} style={{position:"fixed", inset:0, zIndex:300,
+    <div onClick={onClose} style={{position:"fixed", top:0, right:0, bottom:0, left:0, zIndex:300,
       background:"rgba(0,0,0,0.9)", display:"flex", alignItems:"center",
       justifyContent:"center", padding:20, boxSizing:"border-box"}}>
       <div onClick={e=>e.stopPropagation()} style={{background:"#141c2b",
@@ -1938,7 +1984,7 @@ function RecordDemoModal({ onSave, onClose }) {
             </div>
           )}
           {camError && (
-            <div style={{position:"absolute", inset:0, display:"flex", alignItems:"center",
+            <div style={{position:"absolute", top:0, right:0, bottom:0, left:0, display:"flex", alignItems:"center",
               justifyContent:"center", padding:20, textAlign:"center",
               fontSize:13, color:"#f87171", fontFamily:"'DM Mono',monospace"}}>{camError}</div>
           )}
@@ -2051,7 +2097,7 @@ function PresetList({ workout, plan, minutes, onBack, onChange, onStart }) {
   const heading = {fontSize:15, fontWeight:700, color:"#4ade80", margin:"0 0 8px"};
   const grey    = {...S.btnSec, minHeight:56, fontSize:14, textAlign:"center"};
   return (
-    <div role="dialog" aria-label="Session exercises" style={{position:"fixed", inset:0, background:"#0d0f12", zIndex:100, overflowY:"auto", padding:"calc(24px + env(safe-area-inset-top)) 24px 0"}}>
+    <div role="dialog" aria-label="Session exercises" style={{position:"fixed", top:0, right:0, bottom:0, left:0, background:"#0d0f12", zIndex:100, overflowY:"auto", padding:"calc(24px + env(safe-area-inset-top)) 24px 0"}}>
       <div style={{maxWidth:960, minHeight:"100%", margin:"0 auto", display:"flex", flexDirection:"column", boxSizing:"border-box"}}>
         <div style={{...S.h1, fontSize:32, marginBottom:4}}>{workout.name}</div>
         <div style={{fontSize:16, color:"#a0aec0", marginBottom:20}}>{minutes} minutes · {presetSessions.clock(plan.total)} in total</div>
@@ -2071,7 +2117,7 @@ function PresetList({ workout, plan, minutes, onBack, onChange, onStart }) {
         </ol>
         <div style={heading}>Stretch</div>
         <div style={{fontSize:16, color:"#e2e8f0", lineHeight:1.5}}>{names("Stretch")}</div>
-        <div style={{position:"sticky", bottom:0, marginTop:"auto", background:"#0d0f12", padding:"16px 0 calc(16px + env(safe-area-inset-bottom))", display:"flex", flexWrap:"wrap", gap:10}}>
+        <div className="stick" style={{marginTop:"auto", background:"#0d0f12", padding:"16px 0 calc(16px + env(safe-area-inset-bottom))", display:"flex", flexWrap:"wrap", gap:10}}>
           <button onClick={onBack} style={{...grey, flex:"1 1 90px"}}>Back</button>
           <button onClick={onChange} style={{...grey, flex:"2 1 180px"}}>Different exercises</button>
           <button onClick={onStart} style={{...S.btnPri, flex:"3 1 220px", width:"auto", minHeight:56, fontSize:18}}>Start warm-up</button>
@@ -2353,7 +2399,7 @@ const EMPTY_EX = { id:"", name:"", equipment:"", cues:"", type:"strength", bodyP
 function DeleteExercise({ exercise, blocked, removeRecord, onClose }) {
   if (!exercise) return null;
   return (
-    <div style={{position:"fixed", inset:0, background:"#0d0f12cc", zIndex:200, display:"flex", alignItems:"center", justifyContent:"center", padding:20}} onClick={onClose}>
+    <div style={{position:"fixed", top:0, right:0, bottom:0, left:0, background:"#0d0f12cc", zIndex:200, display:"flex", alignItems:"center", justifyContent:"center", padding:20}} onClick={onClose}>
       <div onClick={e=>e.stopPropagation()} style={{background:"#1a2035", border:"1px solid #2d3a50", borderRadius:16, padding:"30px 26px", width:"100%", maxWidth:360, textAlign:"center"}}>
         <div style={{fontSize:17, fontWeight:700, color:"#f7fafc", marginBottom:10}}>{blocked ? "Still in use" : "Delete exercise?"}</div>
         <div style={{fontSize:13, color:"#a0aec0", marginBottom:blocked?14:26}}>{exercise.name}</div>
@@ -2663,7 +2709,7 @@ No markdown, no explanation, just the JSON object.`,
 
       {/* GIF / video Preview Modal */}
       {preview&&(
-        <div style={{position:"fixed", inset:0, background:"#0d0f12ee", zIndex:300, display:"flex", alignItems:"center", justifyContent:"center", padding:20}} onClick={()=>setPreview(null)}>
+        <div style={{position:"fixed", top:0, right:0, bottom:0, left:0, background:"#0d0f12ee", zIndex:300, display:"flex", alignItems:"center", justifyContent:"center", padding:20}} onClick={()=>setPreview(null)}>
           <div style={{background:"#1a2035", borderRadius:16, overflow:"hidden", maxWidth:400, width:"100%"}}>
             {preview.gif.startsWith("data:video/")
               ? <video src={preview.gif} autoPlay muted loop playsInline style={{width:"100%", display:"block", maxHeight:300, objectFit:"cover"}}/>
@@ -2679,7 +2725,7 @@ No markdown, no explanation, just the JSON object.`,
 
       {/* Add/Edit Modal */}
       {editing!==null&&(
-        <div style={{position:"fixed", inset:0, background:"#0d0f12f0", zIndex:100, display:"flex", alignItems:"flex-end", justifyContent:"center"}} onClick={cancel}>
+        <div style={{position:"fixed", top:0, right:0, bottom:0, left:0, background:"#0d0f12f0", zIndex:100, display:"flex", alignItems:"flex-end", justifyContent:"center"}} onClick={cancel}>
           <div onClick={e=>e.stopPropagation()} style={{background:"#1a2035", border:"1px solid #2d3a50", borderRadius:"18px 18px 0 0", padding:"26px 22px 44px", width:"100%", maxWidth:600, maxHeight:"92vh", overflowY:"auto", boxSizing:"border-box"}}>
             <div style={{display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:22}}>
               <div style={{fontSize:16, fontWeight:700, color:"#f7fafc"}}>{editing==="new"?"Add Exercise":"Edit Exercise"}</div>
