@@ -274,6 +274,21 @@ const presetSessions = {
     return { sessionType, exercises: picked, cardio: mix(ticked.filter(ex => ex.type === "cardio"))[0] || null };
   },
 
+  // Breaks around the stretches come out of the stretches, so sessions stay the same length.
+  // Stretches that don't change sides give up time first, down to 30 seconds.
+  stretchBreak: 10,
+  fitStretches(stretches, byId, restBefore) {
+    const sided = e => !!(byId.get(e.id) || {}).perSide;
+    const sum = list => list.reduce((t, e) => t + e.seconds, 0);
+    const breaks = restBefore + this.stretchBreak * (stretches.length - 1);
+    const whole = stretches.filter(e => !sided(e)), halves = stretches.filter(sided);
+    const cut = Math.min(breaks, whole.reduce((t, e) => t + Math.max(0, e.seconds - 30), 0));
+    // Splits a time evenly, in steps (2 seconds for two sides, so each side gets whole seconds)
+    const share = (total, n, step) => Array.from({ length: n }, (_, i) => step * (Math.floor(total / step / n) + (i < Math.floor(total / step) % n ? 1 : 0)));
+    const a = share(sum(whole) - cut, whole.length, 1), b = share(sum(halves) - (breaks - cut), halves.length, 2);
+    return stretches.map(e => ({ ...e, seconds: (sided(e) ? b : a).shift() }));
+  },
+
   // Returns { steps, total, missing }. Each step is a "move" or a "rest" with start and end
   // times in seconds. missing lists exercise IDs that no longer exist.
   build({ workout, settings, exercises, minutes }) {
@@ -299,12 +314,16 @@ const presetSessions = {
       main.forEach((e, i) => {
         const place = { part: "Main", round, rounds: settings.rounds, number: i + 1, of: main.length };
         move(e, settings.workSeconds, place);
-        if (round < settings.rounds || i < main.length - 1) add({ kind: "rest", seconds: settings.restSeconds, ...place });
+        add({ kind: "rest", seconds: settings.restSeconds, ...place });
       });
     }
 
-    const stretches = settings.stretches[minutes];
-    stretches.forEach((e, i) => move(e, e.seconds, { part: "Stretch", number: i + 1, of: stretches.length }));
+    const stretches = this.fitStretches(settings.stretches[minutes], byId, settings.restSeconds);
+    stretches.forEach((e, i) => {
+      const place = { part: "Stretch", number: i + 1, of: stretches.length };
+      if (i) add({ kind: "rest", seconds: this.stretchBreak, ...place });
+      move(e, e.seconds, place);
+    });
     return { steps, total: time, missing: [...missing] };
   },
 

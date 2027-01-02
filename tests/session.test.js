@@ -40,13 +40,22 @@ test("order: warm-up, two rounds ending in cardio, stretch", () => {
   assert.equal(build(20, "mobility").steps[0].exercise.id, "warm");
 });
 
-test("rest follows the warm-up and every main exercise except the last", () => {
+test("breaks: 20s after the warm-up and each main exercise, 10s between stretches", () => {
   const { steps } = build(30);
   steps.forEach((s, i) => {
-    const last = s.round === 2 && s.number === s.of;
-    if (s.kind === "move") assert.equal(steps[i + 1]?.kind === "rest", s.part === "Main" ? !last : s.part === "Warm-up" && s.number === s.of);
-    else assert.equal(s.seconds, 20);
+    const next = steps[i + 1];
+    if (s.kind === "rest") { assert.equal(next.kind, "move"); return; }
+    const seconds = s.part === "Main" ? 20 : s.number < s.of ? (s.part === "Stretch" ? 10 : 0) : s.part === "Warm-up" ? 20 : 0;
+    assert.equal(next?.kind === "rest" ? next.seconds : 0, seconds);
   });
+});
+
+test("break time comes out of the stretches, two-sided ones last", () => {
+  const ids = new Map([["a", { perSide: true }], ["b", { perSide: false }], ["c", { perSide: true }]]);
+  const fit = list => P.fitStretches(list.map(id => ({ id, seconds: 60 })), ids, 20).map(e => e.seconds);
+  assert.deepEqual(fit(["a", "c"]), [46, 44]);
+  assert.deepEqual(fit(["a", "b", "c"]), [56, 30, 54]);
+  assert.deepEqual(fit(["b", "b", "b", "b"]), [48, 48, 47, 47]);
 });
 
 test("sides switch exactly halfway, only for per-side moves", () => {
